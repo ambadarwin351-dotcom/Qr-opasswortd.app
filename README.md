@@ -29,3 +29,17 @@ python3 scripts/make-icons.py # régénère les icônes
 L’APK est signé avec `android/keystore/dentsu-qr.jks` (hors dépôt, conservé dans le workspace) : garder ce fichier pour que les mises à jour s’installent par-dessus l’existant.
 
 Dev : NatsuTech’s / Alva’sDev 🇨🇬
+
+## Mot de passe lu automatiquement (sans le connaître)
+
+Depuis Android 10, une app normale ne peut pas lire le mot de passe Wi-Fi enregistré. dentsu-qr contourne cette limite de deux façons :
+
+1. **Téléphone rooté** : lecture directe de `WifiConfigStore.xml` / `wpa_supplicant.conf` via `su`.
+2. **Sans root — Shizuku** : si l’app [Shizuku](https://shizuku.rikka.app/) est installée et que son service est démarré (débogage sans fil Android, une seule fois), dentsu-qr appelle l’API système `IWifiManager.getPrivilegedConfiguredNetworks` sous l’identité du shell (UID 2000, autorisation `READ_WIFI_CREDENTIAL`) via `ShizukuBinderWrapper` + `hiddenapibypass`. Le mot de passe est alors récupéré tout seul : un simple toucher sur le réseau affiche le QR.
+
+Étapes pour l’utilisateur (sans root) :
+1. Installer **Shizuku** (Play Store).
+2. Dans Shizuku : « Démarrage via le débogage sans fil » (Options développeur → Débogage sans fil → Associer l’appareil).
+3. Ouvrir dentsu-qr, toucher le Wi-Fi connecté → « Autoriser la lecture » → le QR s’affiche.
+
+Une fois autorisé, dentsu-qr lit le mot de passe à chaque lancement tant que Shizuku tourne (le service doit être relancé après un redémarrage du téléphone, sauf avec root).

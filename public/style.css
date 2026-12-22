@@ -227,6 +227,22 @@ body.native .apk-link { display: none; }
 .sheet-sub { margin: -4px 0 2px; color: var(--muted); font-size: 14px; }
 .sheet-actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; margin-top: 4px; }
 
+/* ---------- Lecture automatique (Shizuku, sans root) ---------- */
+.shz {
+  display: grid; gap: 9px; padding: 13px 14px; border-radius: 16px;
+  border: 1px solid rgba(63, 224, 160, .28); background: rgba(63, 224, 160, .06);
+}
+.shz-title { margin: 0; font-size: 14px; font-weight: 800; color: var(--mint); }
+.shz-txt { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.shz-txt b { color: var(--ink); font-weight: 700; }
+.shz-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.shz-actions .btn { height: 42px; padding: 0 14px; font-size: 14px; flex: 1 1 auto; }
+.sheet-or {
+  display: flex; align-items: center; gap: 10px; margin: 0;
+  color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
+}
+.sheet-or::before, .sheet-or::after { content: ""; height: 1px; flex: 1; background: var(--line); }
+
 /* ---------- Toast ---------- */
 .toast {
   position: fixed; left: 50%; bottom: calc(26px + env(safe-area-inset-bottom));

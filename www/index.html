@@ -134,7 +134,7 @@
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="pwSheetSsid">
       <span class="grab" aria-hidden="true"></span>
       <h3 id="pwSheetSsid">—</h3>
-      <p class="sheet-sub">Entre le mot de passe de ce Wi-Fi pour créer son QR code. Il reste sur ce téléphone.</p>
+      <p class="sheet-sub" id="pwSheetSub">Entre le mot de passe de ce Wi-Fi pour créer son QR code. Il reste sur ce téléphone.</p>
       <label class="field">
         <span>Mot de passe</span>
         <span class="pw-field">
@@ -144,6 +144,16 @@
           </button>
         </span>
       </label>
+      <div class="shz" id="shzBox" hidden>
+        <p class="shz-title" id="shzTitle">Lecture automatique du mot de passe</p>
+        <p class="shz-txt" id="shzTxt"></p>
+        <div class="shz-actions">
+          <button class="btn ghost" id="shzOpen" type="button" hidden>Ouvrir Shizuku</button>
+          <button class="btn ghost" id="shzInstall" type="button" hidden>Installer Shizuku</button>
+          <button class="btn primary" id="shzGrant" type="button" hidden>Autoriser la lecture</button>
+        </div>
+      </div>
+      <p class="sheet-or" id="sheetOr" hidden><span>ou saisis le mot de passe</span></p>
       <div class="sheet-actions">
         <button class="btn ghost" id="pwCancel" type="button">Annuler</button>
         <button class="btn primary" id="pwOk" type="button">Créer le QR</button>

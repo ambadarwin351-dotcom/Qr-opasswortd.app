@@ -13,9 +13,17 @@ import android.net.Uri;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Environment;
+import android.os.IBinder;
 import android.provider.MediaStore;
 import android.util.Base64;
+
+import org.lsposed.hiddenapibypass.HiddenApiBypass;
+
+import rikka.shizuku.Shizuku;
+import rikka.shizuku.ShizukuBinderWrapper;
+import rikka.shizuku.SystemServiceHelper;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -31,6 +39,10 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -157,14 +169,301 @@ public class WifiQrPlugin extends Plugin {
         JSObject res = new JSObject();
         res.put("password", "");
         res.put("source", "none");
+        res.put("shizuku", shizukuState());
         if (ssid != null && !ssid.isEmpty()) {
+            // 1) Téléphone rooté : lecture directe des fichiers système.
             String pw = readPasswordFromRoot(ssid);
             if (pw != null && !pw.isEmpty()) {
                 res.put("password", pw);
                 res.put("source", "root");
+                call.resolve(res);
+                return;
+            }
+            // 2) Sans root : lecture via Shizuku (service lancé en ADB / débogage sans fil).
+            String spw = readPasswordFromShizuku(ssid);
+            if (spw != null && !spw.isEmpty()) {
+                res.put("password", spw);
+                res.put("source", "shizuku");
             }
         }
         call.resolve(res);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Shizuku : accès privilégié sans root                                */
+    /* ------------------------------------------------------------------ */
+
+    private static final int SHIZUKU_PERMISSION_REQUEST = 47021;
+    private PluginCall pendingShizukuCall;
+
+    private final Shizuku.OnRequestPermissionResultListener shizukuPermListener =
+        new Shizuku.OnRequestPermissionResultListener() {
+            @Override
+            public void onRequestPermissionResult(int requestCode, int grantResult) {
+                if (requestCode != SHIZUKU_PERMISSION_REQUEST) return;
+                PluginCall c = pendingShizukuCall;
+                pendingShizukuCall = null;
+                if (c == null) return;
+                JSObject res = new JSObject();
+                res.put("state", grantResult == PackageManager.PERMISSION_GRANTED ? "granted" : "denied");
+                c.resolve(res);
+            }
+        };
+
+    @Override
+    public void load() {
+        super.load();
+        try {
+            Shizuku.addRequestPermissionResultListener(shizukuPermListener);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * État de Shizuku :
+     *  - "unavailable"      : Shizuku n'est pas installé ou son service n'est pas démarré ;
+     *  - "needs_permission" : service actif, autorisation à accorder ;
+     *  - "granted"          : prêt à lire les mots de passe enregistrés.
+     */
+    private String shizukuState() {
+        try {
+            if (!Shizuku.pingBinder()) return "unavailable";
+            int granted;
+            if (Shizuku.isPreV11()) {
+                granted = Shizuku.checkRemotePermission("moe.shizuku.manager.permission.API_V23");
+            } else {
+                granted = Shizuku.checkSelfPermission();
+            }
+            return granted == PackageManager.PERMISSION_GRANTED ? "granted" : "needs_permission";
+        } catch (Throwable t) {
+            return "unavailable";
+        }
+    }
+
+    @PluginMethod
+    public void shizukuStatus(PluginCall call) {
+        JSObject res = new JSObject();
+        res.put("state", shizukuState());
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void requestShizuku(PluginCall call) {
+        String st = shizukuState();
+        if (!"needs_permission".equals(st)) {
+            JSObject res = new JSObject();
+            res.put("state", st);
+            call.resolve(res);
+            return;
+        }
+        pendingShizukuCall = call;
+        try {
+            Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST);
+        } catch (Throwable t) {
+            pendingShizukuCall = null;
+            JSObject res = new JSObject();
+            res.put("state", "unavailable");
+            call.resolve(res);
+        }
+    }
+
+    /** Ouvre l'application Shizuku (si installée) pour lancer le service. */
+    @PluginMethod
+    public void openShizuku(PluginCall call) {
+        try {
+            android.content.Intent i = getContext().getPackageManager()
+                .getLaunchIntentForPackage("moe.shizuku.privileged.api");
+            if (i != null) {
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(i);
+                JSObject res = new JSObject();
+                res.put("opened", true);
+                call.resolve(res);
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+        JSObject res = new JSObject();
+        res.put("opened", false);
+        call.resolve(res);
+    }
+
+    /** Ouvre la page d'installation de Shizuku (Play Store / GitHub) si l'app n'est pas installée. */
+    @PluginMethod
+    public void openShizukuInstall(PluginCall call) {
+        try {
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                Uri.parse("market://details?id=moe.shizuku.privileged.api"));
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            JSObject res = new JSObject();
+            res.put("opened", true);
+            call.resolve(res);
+            return;
+        } catch (Throwable ignored) {
+        }
+        try {
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                Uri.parse("https://shizuku.rikka.app/download/"));
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            JSObject res = new JSObject();
+            res.put("opened", true);
+            call.resolve(res);
+            return;
+        } catch (Throwable ignored) {
+        }
+        JSObject res = new JSObject();
+        res.put("opened", false);
+        call.resolve(res);
+    }
+
+    /**
+     * Lit les réseaux enregistrés (avec leur mot de passe) via l'API système
+     * IWifiManager.getPrivilegedConfiguredNetworks, appelée sous l'identité
+     * du shell (UID 2000, qui détient READ_WIFI_CREDENTIAL) à travers Shizuku.
+     */
+    private String readPasswordFromShizuku(String ssid) {
+        if (!"granted".equals(shizukuState())) return null;
+        try {
+            // Lève les restrictions d'API internes d'Android pour cette classe.
+            HiddenApiBypass.addHiddenApiExemptions("L");
+
+            IBinder wifiBinder = SystemServiceHelper.getSystemService(Context.WIFI_SERVICE);
+            if (wifiBinder == null) return null;
+            Class<?> stub = Class.forName("android.net.wifi.IWifiManager$Stub");
+            Method asInterface = HiddenApiBypass.getDeclaredMethod(stub, "asInterface", IBinder.class);
+            asInterface.setAccessible(true);
+            Object iWifi = asInterface.invoke(null, new ShizukuBinderWrapper(wifiBinder));
+            if (iWifi == null) return null;
+
+            Class<?> iface = iWifi.getClass();
+            String pkg = "com.android.shell";
+            String feature = "com.android.shell";
+
+            Object result = null;
+            // Android 13+ : (String packageName, String featureId, Bundle extras)
+            Bundle extras = new Bundle();
+            Object attr = makeAttributionSource(2000, pkg);
+            if (attr != null) extras.putParcelable("EXTRA_PARAM_KEY_ATTRIBUTION_SOURCE", (android.os.Parcelable) attr);
+            try {
+                Method m = HiddenApiBypass.getDeclaredMethod(iface, "getPrivilegedConfiguredNetworks",
+                    String.class, String.class, Bundle.class);
+                m.setAccessible(true);
+                result = m.invoke(iWifi, pkg, feature, extras);
+            } catch (Throwable ignored) {
+            }
+            if (result == null) {
+                // Android 11/12 : (String packageName, String featureId)
+                try {
+                    Method m = HiddenApiBypass.getDeclaredMethod(iface, "getPrivilegedConfiguredNetworks",
+                        String.class, String.class);
+                    m.setAccessible(true);
+                    result = m.invoke(iWifi, pkg, feature);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (result == null) {
+                // Android 10 : (String packageName)
+                try {
+                    Method m = HiddenApiBypass.getDeclaredMethod(iface, "getPrivilegedConfiguredNetworks",
+                        String.class);
+                    m.setAccessible(true);
+                    result = m.invoke(iWifi, pkg);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (result == null) return null;
+
+            Object listObj;
+            try {
+                Method getList = result.getClass().getMethod("getList");
+                listObj = getList.invoke(result);
+            } catch (Throwable t) {
+                Method getList = HiddenApiBypass.getDeclaredMethod(result.getClass(), "getList");
+                getList.setAccessible(true);
+                listObj = getList.invoke(result);
+            }
+            if (!(listObj instanceof List)) return null;
+            List<?> configs = (List<?>) listObj;
+            for (Object cfg : configs) {
+                if (cfg == null) continue;
+                String cfgSsid = stripQuotes(strField(cfg, "SSID"));
+                if (cfgSsid == null || cfgSsid.isEmpty()) continue;
+                // Un réseau peut être listé avec un suffixe binaire (octets) : on compare aussi par préfixe.
+                boolean match = cfgSsid.equals(ssid) || cfgSsid.startsWith(ssid);
+                if (!match) continue;
+                String psk = stripQuotes(strField(cfg, "preSharedKey"));
+                if (psk != null && !psk.isEmpty()) return psk;
+                // WEP : clés dans wepKeys[wepTxKeyIndex]
+                try {
+                    java.lang.reflect.Field fKeys = HiddenApiBypass.getInstanceFields(cfg.getClass()).stream()
+                        .filter(f -> f.getName().equals("wepKeys")).findFirst().orElse(null);
+                    if (fKeys != null) {
+                        fKeys.setAccessible(true);
+                        String[] keys = (String[]) fKeys.get(cfg);
+                        if (keys != null) {
+                            for (String k : keys) {
+                                String kk = stripQuotes(k);
+                                if (kk != null && !kk.isEmpty()) return kk;
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable t) {
+            return null;
+        }
+        return null;
+    }
+
+    private String strField(Object obj, String name) {
+        try {
+            java.lang.reflect.Field f = obj.getClass().getField(name);
+            f.setAccessible(true);
+            Object v = f.get(obj);
+            return v instanceof String ? (String) v : null;
+        } catch (Throwable t) {
+            try {
+                for (java.lang.reflect.Field f : HiddenApiBypass.getInstanceFields(obj.getClass())) {
+                    if (f.getName().equals(name)) {
+                        f.setAccessible(true);
+                        Object v = f.get(obj);
+                        return v instanceof String ? (String) v : null;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            return null;
+        }
+    }
+
+    private String stripQuotes(String v) {
+        if (v == null) return null;
+        v = v.trim();
+        if (v.length() >= 2 && v.startsWith("\"") && v.endsWith("\"")) return v.substring(1, v.length() - 1);
+        return v;
+    }
+
+    /** Construit un AttributionSource (classe interne Android) pour l'UID shell. */
+    private Object makeAttributionSource(int uid, String pkg) {
+        try {
+            Class<?> cls = Class.forName("android.content.AttributionSource");
+            // (int uid, String packageName, String attributionTag, Set<String> renouncedPermissions, AttributionSource next)
+            try {
+                Constructor<?> c = HiddenApiBypass.getDeclaredConstructor(cls, int.class, String.class, String.class, Set.class, cls);
+                c.setAccessible(true);
+                return c.newInstance(uid, pkg, null, null, null);
+            } catch (Throwable ignored) {
+            }
+            // (int uid, String packageName, String attributionTag)
+            Constructor<?> c = HiddenApiBypass.getDeclaredConstructor(cls, int.class, String.class, String.class);
+            c.setAccessible(true);
+            return c.newInstance(uid, pkg, null);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     private String readPasswordFromRoot(String ssid) {

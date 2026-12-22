@@ -14,7 +14,8 @@
     qrBack: $('qrBack'), qrSsid: $('qrSsid'), qrBadge: $('qrBadge'), qrCanvas: $('qrCanvas'), qrHint: $('qrHint'),
     pwBox: $('pwBox'), pwVal: $('pwVal'), pwCopy: $('pwCopy'),
     qrSave: $('qrSave'), qrShare: $('qrShare'),
-    pwBackdrop: $('pwBackdrop'), pwSheetSsid: $('pwSheetSsid'), pwInput: $('pwInput'), pwEye: $('pwEye'), pwCancel: $('pwCancel'), pwOk: $('pwOk'),
+    pwBackdrop: $('pwBackdrop'), pwSheetSsid: $('pwSheetSsid'), pwSheetSub: $('pwSheetSub'), pwInput: $('pwInput'), pwEye: $('pwEye'), pwCancel: $('pwCancel'), pwOk: $('pwOk'),
+    shzBox: $('shzBox'), shzTitle: $('shzTitle'), shzTxt: $('shzTxt'), shzOpen: $('shzOpen'), shzInstall: $('shzInstall'), shzGrant: $('shzGrant'), sheetOr: $('sheetOr'),
     toast: $('toast'),
   };
   const state = { ssid: '', pw: '', sec: 'WPA', native: false };
@@ -149,9 +150,53 @@
     }
   }
 
-  function openPwSheet(ssid, current) {
+  // Lecture automatique du mot de passe (téléphone rooté, ou Shizuku sans root).
+  // Renvoie { pw, source, shizuku } — shizuku ∈ unavailable | needs_permission | granted | denied.
+  async function fetchPassword(ssid) {
+    if (!Native || typeof Native.getPassword !== 'function') return { pw: '', source: '', shizuku: 'unavailable' };
+    try {
+      const r = await Native.getPassword({ ssid: ssid });
+      if (r && r.password) return { pw: r.password, source: r.source || 'auto', shizuku: r.shizuku || 'granted' };
+      return { pw: '', source: '', shizuku: (r && r.shizuku) || 'unavailable' };
+    } catch (e) { return { pw: '', source: '', shizuku: 'unavailable' }; }
+  }
+
+  // Affiche dans la feuille l'aide pour la lecture automatique selon l'état de Shizuku.
+  function renderShz(state) {
+    const s = state || 'unavailable';
+    const box = el.shzBox;
+    el.shzOpen.hidden = true; el.shzInstall.hidden = true; el.shzGrant.hidden = true;
+    if (!Native) { box.hidden = true; el.sheetOr.hidden = true; el.pwSheetSub.hidden = false; return; }
+    box.hidden = false; el.sheetOr.hidden = false; el.pwSheetSub.hidden = true;
+    if (s === 'granted') {
+      el.shzTitle.textContent = 'Lecture automatique indisponible pour ce réseau';
+      el.shzTxt.innerHTML = 'Le mot de passe de ce réseau n’a pas pu être lu (réseau géré par une autre application ou par l’entreprise). Saisis-le ci-dessous : il sera mémorisé sur ce téléphone.';
+      return;
+    }
+    if (s === 'needs_permission') {
+      el.shzTitle.textContent = 'Lire le mot de passe automatiquement';
+      el.shzTxt.innerHTML = 'Shizuku est actif. Autorise dentsu-qr à lire le mot de passe enregistré : le QR s’affichera tout seul les prochaines fois.';
+      el.shzGrant.hidden = false; el.shzGrant.textContent = 'Autoriser la lecture';
+      return;
+    }
+    if (s === 'denied') {
+      el.shzTitle.textContent = 'Autorisation refusée';
+      el.shzTxt.innerHTML = 'Tu peux réessayer, ou saisir le mot de passe ci-dessous une seule fois (il sera mémorisé).';
+      el.shzGrant.hidden = false; el.shzGrant.textContent = 'Réessayer';
+      return;
+    }
+    // unavailable
+    el.shzTitle.textContent = 'Lire le mot de passe automatiquement';
+    el.shzTxt.innerHTML = 'Android cache le mot de passe enregistré. Avec l’app <b>Shizuku</b> (gratuite, sans root) : installe-la, démarre son service via le débogage sans fil, puis reviens ici. dentsu-qr lira le mot de passe tout seul — aucune saisie.';
+    el.shzInstall.hidden = false; el.shzOpen.hidden = false;
+    el.shzGrant.hidden = false; el.shzGrant.textContent = 'J’ai lancé Shizuku';
+  }
+
+  function openPwSheet(ssid, current, shzState) {
     el.pwSheetSsid.textContent = ssid;
     el.pwInput.value = current || '';
+    el.pwSheetSub.hidden = false;
+    renderShz(shzState || 'unavailable');
     el.pwBackdrop.hidden = false;
     setTimeout(() => { try { el.pwInput.focus(); } catch (e) {} }, 60);
   }
@@ -162,15 +207,36 @@
     if (!ssid) return;
     const known = savedPw(ssid);
     if (known != null) { showQr(ssid, known, 'WPA', true); return; }
-    // Lecture automatique du mot de passe : possible seulement sur téléphone rooté.
-    if (Native && typeof Native.getPassword === 'function') {
-      try {
-        const r = await Native.getPassword({ ssid: ssid });
-        if (r && r.password) { savePw(ssid, r.password); showQr(ssid, r.password, 'WPA', true); return; }
-      } catch (e) {}
-    }
-    openPwSheet(ssid, '');
+    // Lecture automatique : root, puis Shizuku (débogage sans fil), sinon feuille de saisie.
+    const r = await fetchPassword(ssid);
+    if (r && r.pw) { savePw(ssid, r.pw); showQr(ssid, r.pw, 'WPA', true); return; }
+    openPwSheet(ssid, '', r ? r.shizuku : 'unavailable');
   }
+
+  el.shzGrant.addEventListener('click', async () => {
+    if (!Native || typeof Native.requestShizuku !== 'function') return;
+    el.shzGrant.disabled = true;
+    let st = 'unavailable';
+    try {
+      const r = await Native.requestShizuku();
+      st = (r && r.state) || 'unavailable';
+    } catch (e) { st = 'unavailable'; }
+    el.shzGrant.disabled = false;
+    if (st === 'granted') {
+      const ssid = el.pwSheetSsid.textContent;
+      const r = await fetchPassword(ssid);
+      if (r && r.pw) { savePw(ssid, r.pw); closePwSheet(); showQr(ssid, r.pw, 'WPA', true); return; }
+      renderShz('granted');
+      return;
+    }
+    renderShz(st);
+  });
+  el.shzOpen.addEventListener('click', async () => {
+    if (Native && typeof Native.openShizuku === 'function') { try { await Native.openShizuku(); } catch (e) {} }
+  });
+  el.shzInstall.addEventListener('click', async () => {
+    if (Native && typeof Native.openShizukuInstall === 'function') { try { await Native.openShizukuInstall(); } catch (e) {} }
+  });
 
   /* ---------- Mode web : formulaire manuel ---------- */
   el.manualForm.addEventListener('submit', (ev) => {
