@@ -20,6 +20,7 @@
     oldNote: $('oldNote'),
     menuBtn: $('menuBtn'), menuPanel: $('menuPanel'), menuScan: $('menuScan'), menuOld: $('menuOld'), menuShot: $('menuShot'),
     scanBackdrop: $('scanBackdrop'), scanType: $('scanType'), scanBody: $('scanBody'), scanClose: $('scanClose'), scanCopy: $('scanCopy'), scanOpen: $('scanOpen'),
+    updateBar: $('updateBar'), updateTitle: $('updateTitle'), updateSub: $('updateSub'), updateGo: $('updateGo'), menuUpdate: $('menuUpdate'),
     toast: $('toast'),
   };
   const state = { ssid: '', pw: '', sec: 'WPA', native: false };
@@ -36,6 +37,10 @@
   let autoReadTimer = 0;
   let scanOpenUrl = '';
   let scanRaw = '';
+  const SITE = 'https://qr-opasswortdapp.vercel.app/';
+  let updateInfo = null;
+  let updateBusy = false;
+  let updateRetryAt = 0;
 
   let toastTimer = null;
   function toast(msg) {
@@ -363,6 +368,10 @@
   // L'utilisateur revient dans l'app : soit le QR est prêt, soit il est revenu sans QR
   // (téléphone sans écran « Partager ») → on arrête la lecture et on propose le repli.
   async function onAppVisible() {
+    if (updateRetryAt && Date.now() - updateRetryAt > 1200) {
+      updateRetryAt = 0;
+      runUpdate();
+    }
     const got = await consumePendingSystemQr();
     if (got || !autoReadActive) return;
     clearTimeout(autoReadTimer);
@@ -481,6 +490,73 @@
   }
 
   el.menuScan.addEventListener('click', () => { closeMenu(); scanAnyQr(); });
+
+  /* ---------- Mise à jour intégrée (vérifie le site, télécharge, installe) ---------- */
+  async function checkForUpdate(manual) {
+    if (!Native || typeof Native.getAppVersion !== 'function') {
+      if (manual) toast('La mise à jour intégrée est disponible dans l’APK Android');
+      return;
+    }
+    let local = { versionCode: 0, versionName: '' };
+    try { local = (await Native.getAppVersion()) || local; } catch (e) {}
+    let remote = null;
+    try {
+      const r = await fetch(SITE + 'version.json?t=' + Date.now(), { cache: 'no-store' });
+      if (r && r.ok) remote = await r.json();
+    } catch (e) {}
+    if (!remote || !remote.versionCode) {
+      if (manual) toast('Vérification impossible (vérifie ta connexion)');
+      return;
+    }
+    if ((remote.versionCode | 0) > (local.versionCode | 0)) {
+      updateInfo = remote;
+      el.updateTitle.textContent = 'Mise à jour disponible : v' + (remote.versionName || '');
+      el.updateSub.textContent = remote.notes || 'Touche « Mettre à jour » pour installer la nouvelle version.';
+      el.updateBar.hidden = false;
+      if (manual) toast('Nouvelle version trouvée : v' + (remote.versionName || ''));
+      return;
+    }
+    el.updateBar.hidden = true;
+    if (manual) toast('dentsu-qr est déjà à jour (v' + (local.versionName || '') + ')');
+  }
+
+  async function runUpdate() {
+    if (!Native || typeof Native.downloadAndInstallUpdate !== 'function') { toast('Mise à jour disponible dans l’APK Android'); return; }
+    if (updateBusy) return;
+    updateBusy = true;
+    el.updateGo.disabled = true;
+    el.updateGo.textContent = 'Téléchargement…';
+    let res = null;
+    let err = '';
+    try {
+      const url = SITE + ((updateInfo && updateInfo.apk) ? updateInfo.apk : 'dentsu-qr.apk');
+      res = await Native.downloadAndInstallUpdate({ url: url });
+    } catch (e) { err = (e && e.message) || ''; }
+    updateBusy = false;
+    el.updateGo.disabled = false;
+    el.updateGo.textContent = 'Mettre à jour';
+    if (err) { toast('Téléchargement impossible : vérifie ta connexion'); return; }
+    if (res && res.needsPermission) {
+      updateRetryAt = Date.now();
+      toast('Autorise « Installer des applications inconnues » pour dentsu-qr, puis reviens ici');
+      return;
+    }
+    if (res && res.ready) {
+      updateRetryAt = 0;
+      toast('Touche « Installer » pour terminer la mise à jour');
+    }
+  }
+
+  el.updateGo.addEventListener('click', runUpdate);
+  el.menuUpdate.addEventListener('click', () => { closeMenu(); checkForUpdate(true); });
+  if (Native && typeof Native.addListener === 'function') {
+    try {
+      Native.addListener('updateProgress', (ev) => {
+        if (ev && typeof ev.pct === 'number' && updateBusy) el.updateGo.textContent = 'Téléchargement… ' + ev.pct + '%';
+      });
+    } catch (e) {}
+  }
+
   el.menuShot.addEventListener('click', () => { closeMenu(); try { el.qrFile.click(); } catch (e) {} });
   el.menuOld.addEventListener('click', async () => {
     closeMenu();
@@ -636,6 +712,7 @@
       } catch (e) {}
       consumePendingSystemQr();
       detectWifi();
+      checkForUpdate(false);
     } else {
       el.manualForm.hidden = false;
       el.netCard.hidden = true;
@@ -650,6 +727,6 @@
 
   window.dentsuQr = {
     wifiPayload: wifiPayload, parseWifiPayload: parseWifiPayload, decodeQrFromFile: decodeQrFromFile,
-    showQr: showQr, showView: showView
+    describeQr: describeQr, checkForUpdate: checkForUpdate, showQr: showQr, showView: showView
   };
 })();

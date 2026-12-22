@@ -18,9 +18,12 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.IBinder;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.util.Log;
 
 import org.lsposed.hiddenapibypass.HiddenApiBypass;
 
@@ -30,6 +33,7 @@ import rikka.shizuku.SystemServiceHelper;
 
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -44,9 +48,13 @@ import com.getcapacitor.annotation.PermissionCallback;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.lang.reflect.Constructor;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Set;
@@ -835,6 +843,162 @@ public class WifiQrPlugin extends Plugin {
             call.resolve(res);
         } catch (Exception e) {
             call.reject("Enregistrement impossible : " + e.getMessage());
+        }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Mise à jour intégrée : vérifier, télécharger et installer l'APK     */
+    /* ------------------------------------------------------------------ */
+
+    /** Version installée de l'app (versionCode / versionName). */
+    @PluginMethod
+    public void getAppVersion(PluginCall call) {
+        JSObject res = new JSObject();
+        try {
+            android.content.pm.PackageInfo pi = getContext().getPackageManager()
+                .getPackageInfo(getContext().getPackageName(), 0);
+            int vc = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) ? (int) pi.getLongVersionCode() : pi.versionCode;
+            res.put("versionCode", vc);
+            res.put("versionName", pi.versionName == null ? "" : pi.versionName);
+            res.put("sdk", Build.VERSION.SDK_INT);
+        } catch (Throwable t) {
+            res.put("versionCode", 0);
+            res.put("versionName", "");
+        }
+        call.resolve(res);
+    }
+
+    private void resolveOnUi(final PluginCall call, final JSObject res) {
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                try { call.resolve(res); } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    private void rejectOnUi(final PluginCall call, final String msg) {
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                try { call.reject(msg); } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    private void emitUpdatePct(final int pct) {
+        try {
+            JSObject ev = new JSObject();
+            ev.put("pct", pct);
+            notifyListeners("updateProgress", ev);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Télécharge la nouvelle APK sur le site puis ouvre l'écran d'installation d'Android.
+     * Sur Android 8+, demande d'abord à l'utilisateur d'autoriser « Installer des applications inconnues »
+     * pour dentsu-qr (retourne needsPermission=true et ouvre le réglage correspondant).
+     */
+    @PluginMethod
+    public void downloadAndInstallUpdate(PluginCall call) {
+        final String apkUrl = call.getString("url");
+        if (apkUrl == null || apkUrl.isEmpty() || !(apkUrl.startsWith("https://") || apkUrl.startsWith("http://"))) {
+            JSObject r = new JSObject();
+            r.put("ready", false);
+            r.put("needsPermission", false);
+            call.resolve(r);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PackageManager pm = getContext().getPackageManager();
+            if (!pm.canRequestPackageInstalls()) {
+                try {
+                    Intent si = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getContext().getPackageName()));
+                    si.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    getContext().startActivity(si);
+                } catch (Throwable ignored) {
+                }
+                JSObject r = new JSObject();
+                r.put("needsPermission", true);
+                call.resolve(r);
+                return;
+            }
+        }
+        final Context ctx = getContext().getApplicationContext();
+        final PluginCall theCall = call;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection conn = null;
+                try {
+                    File dir = new File(ctx.getCacheDir(), "update");
+                    if (!dir.exists()) dir.mkdirs();
+                    final File out = new File(dir, "dentsu-qr.apk");
+                    if (out.exists()) out.delete();
+
+                    conn = (HttpURLConnection) new URL(apkUrl).openConnection();
+                    conn.setInstanceFollowRedirects(true);
+                    conn.setConnectTimeout(20000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("Cache-Control", "no-cache");
+                    conn.connect();
+                    int code = conn.getResponseCode();
+                    if (code != HttpURLConnection.HTTP_OK) throw new IOException("HTTP " + code);
+                    int total = conn.getContentLength();
+                    InputStream in = conn.getInputStream();
+                    FileOutputStream fos = new FileOutputStream(out);
+                    byte[] buf = new byte[16384];
+                    long done = 0;
+                    int lastPct = -1;
+                    int r;
+                    while ((r = in.read(buf)) > 0) {
+                        fos.write(buf, 0, r);
+                        done += r;
+                        if (total > 0) {
+                            int pct = (int) (done * 100 / total);
+                            if (pct >= lastPct + 10 || pct == 100) {
+                                lastPct = pct;
+                                emitUpdatePct(pct);
+                            }
+                        }
+                    }
+                    try { fos.flush(); fos.close(); } catch (Throwable ignored) {}
+                    try { in.close(); } catch (Throwable ignored) {}
+                    conn.disconnect();
+                    if (out.length() < 100000) throw new IOException("fichier incomplet");
+
+                    JSObject res = new JSObject();
+                    res.put("ready", true);
+                    res.put("size", out.length());
+                    resolveOnUi(theCall, res);
+                    installApk(ctx, out);
+                } catch (Throwable t) {
+                    if (conn != null) { try { conn.disconnect(); } catch (Throwable ignored) {} }
+                    rejectOnUi(theCall, "Téléchargement impossible : " + t.getMessage());
+                }
+            }
+        }, "dentsu-qr-update").start();
+    }
+
+    private void installApk(Context ctx, File apk) {
+        try {
+            Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", apk);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            return;
+        } catch (Throwable ignored) {
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(Uri.fromFile(apk), "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Throwable t) {
+            Log.w("dentsu-qr", "install intent failed", t);
         }
     }
 }

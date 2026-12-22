@@ -59,3 +59,10 @@ Quand on touche le réseau connecté, dentsu-qr demande à Android l'autorisatio
   3. **Importer une capture d'écran** (comme avant).
 - **Android 9 et moins** : la lecture automatique s'arrête au bout de 45 s (au lieu de 120 s), ramène l'utilisateur dans l'app et ouvre la feuille de repli. Si l'utilisateur revient sans QR, la feuille s'ouvre après ~3 s. La lecture Shizuku (si Shizuku est déjà actif) gère l'API Android 9 sans paramètre.
 - Permissions ajoutées : `CAMERA` (+ feature caméra non obligatoire).
+
+## V1.4 — mise à jour intégrée
+
+- `www/version.json` (servi à la racine du site) : `versionCode`, `versionName`, `apk`, `notes`.
+- Au lancement (et via le menu ☰ → « Mettre à jour l'app »), l'app compare sa version à celle du site. Si une version plus récente existe, un bandeau « Mise à jour disponible » s'affiche.
+- Bouton « Mettre à jour » : `WifiQrPlugin.downloadAndInstallUpdate({ url })` télécharge l'APK en cache (`cache/update/dentsu-qr.apk`), puis ouvre l'écran d'installation Android via FileProvider (`REQUEST_INSTALL_PACKAGES`). Sur Android 8+, ouvre d'abord le réglage « Installer des applications inconnues » pour dentsu-qr ; l'app relance le téléchargement au retour.
+- Pour publier une nouvelle version : incrémenter `versionCode`/`versionName` dans `android/app/build.gradle` et `www/version.json`, construire l'APK, pousser.
