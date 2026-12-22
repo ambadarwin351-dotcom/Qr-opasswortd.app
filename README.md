@@ -66,3 +66,7 @@ Quand on touche le réseau connecté, dentsu-qr demande à Android l'autorisatio
 - Au lancement (et via le menu ☰ → « Mettre à jour l'app »), l'app compare sa version à celle du site. Si une version plus récente existe, un bandeau « Mise à jour disponible » s'affiche.
 - Bouton « Mettre à jour » : `WifiQrPlugin.downloadAndInstallUpdate({ url })` télécharge l'APK en cache (`cache/update/dentsu-qr.apk`), puis ouvre l'écran d'installation Android via FileProvider (`REQUEST_INSTALL_PACKAGES`). Sur Android 8+, ouvre d'abord le réglage « Installer des applications inconnues » pour dentsu-qr ; l'app relance le téléchargement au retour.
 - Pour publier une nouvelle version : incrémenter `versionCode`/`versionName` dans `android/app/build.gradle` et `www/version.json`, construire l'APK, pousser.
+
+## V1.4.1 — correction Android 14+ (capture de tout l'écran)
+
+Sur Android 14+, le dialogue d'autorisation proposait « Unique l'appli » : la capture ne voyait alors que dentsu-qr et jamais le QR affiché dans les réglages Wi-Fi. `captureSystemQr` utilise maintenant `createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())` sur API 34+ pour demander la capture de tout l'écran.

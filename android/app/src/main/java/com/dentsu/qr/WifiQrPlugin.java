@@ -201,7 +201,16 @@ public class WifiQrPlugin extends Plugin {
                 call.resolve(r);
                 return;
             }
-            startActivityForResult(call, mpm.createScreenCaptureIntent(), "onCaptureConsent");
+            // Android 14+ : demande la capture de TOUT l'écran (sans le choix « Unique l'appli »,
+            // qui empêcherait de lire le QR affiché dans les réglages Wi-Fi).
+            Intent captureIntent;
+            if (Build.VERSION.SDK_INT >= 34) {
+                captureIntent = mpm.createScreenCaptureIntent(
+                    android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay());
+            } else {
+                captureIntent = mpm.createScreenCaptureIntent();
+            }
+            startActivityForResult(call, captureIntent, "onCaptureConsent");
         } catch (Throwable t) {
             JSObject r = new JSObject();
             r.put("started", false);
