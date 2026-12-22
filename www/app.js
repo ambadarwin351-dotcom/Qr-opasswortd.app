@@ -16,7 +16,7 @@
     qrSave: $('qrSave'), qrShare: $('qrShare'),
     pwBackdrop: $('pwBackdrop'), pwSheetSsid: $('pwSheetSsid'), pwSheetSub: $('pwSheetSub'), pwInput: $('pwInput'), pwEye: $('pwEye'), pwCancel: $('pwCancel'), pwOk: $('pwOk'),
     shzBox: $('shzBox'), shzTitle: $('shzTitle'), shzTxt: $('shzTxt'), shzOpen: $('shzOpen'), shzInstall: $('shzInstall'), shzGrant: $('shzGrant'), sheetOr: $('sheetOr'),
-    shotBox: $('shotBox'), shotPick: $('shotPick'), advBox: $('advBox'), qrFile: $('qrFile'), pwField: $('pwField'),
+    shotBox: $('shotBox'), shotPick: $('shotPick'), autoPick: $('autoPick'), advBox: $('advBox'), qrFile: $('qrFile'), pwField: $('pwField'),
     toast: $('toast'),
   };
   const state = { ssid: '', pw: '', sec: 'WPA', native: false };
@@ -276,14 +276,34 @@
   }
   function closePwSheet() { el.pwBackdrop.hidden = true; }
 
+  // Lance la lecture automatique du QR « Partager le Wi-Fi » affiché par Android.
+  // Renvoie true si la lecture démarre (ou si le QR a été récupéré entre-temps).
+  async function startAutoRead() {
+    if (!Native || typeof Native.captureSystemQr !== 'function') return false;
+    let res = null;
+    try { res = await Native.captureSystemQr(); } catch (e) {}
+    if (res && res.started) {
+      closePwSheet();
+      toast('Touche ton Wi-Fi puis « Partager » : dentsu-qr lit le QR');
+      return true;
+    }
+    return false;
+  }
+
   async function onNetClick() {
     const ssid = el.netSsid.textContent;
     if (!ssid) return;
     const known = savedPw(ssid);
     if (known != null) { showQr(ssid, known, 'WPA', true); return; }
-    // Lecture automatique : root, puis Shizuku (débogage sans fil), sinon feuille de saisie.
+    // 1) Lecture silencieuse : root, puis Shizuku (s'il est déjà actif).
     const r = await fetchPassword(ssid);
     if (r && r.pw) { savePw(ssid, r.pw); showQr(ssid, r.pw, 'WPA', true); return; }
+    // 2) Lecture automatique du QR affiché par Android (aucun mot de passe à savoir).
+    netStateBusy('Lecture du QR de ton Wi-Fi…');
+    const started = await startAutoRead();
+    netStateShow(ssid);
+    if (started) return;
+    // 3) Dernier recours : saisie manuelle / capture / Shizuku.
     openPwSheet(ssid, '', r ? r.shizuku : 'unavailable', r ? r.installed : false);
   }
 
@@ -308,6 +328,34 @@
     try { if (typeof Native.shizukuStatus === 'function') info = await Native.shizukuStatus(); } catch (e) {}
     renderShz(info.state || st, !!info.installed);
   });
+  // QR lu automatiquement par l'app (écran « Partager le Wi-Fi » d'Android) → on l'affiche.
+  function handleSystemPayload(payload) {
+    const info = parseWifiPayload(payload);
+    if (!info || !info.ssid) return false;
+    if (info.sec !== 'nopass' && info.pw) savePw(info.ssid, info.pw);
+    try { el.pwBackdrop.hidden = true; } catch (e) {}
+    showQr(info.ssid, info.pw, info.sec, true);
+    toast('QR récupéré : plus besoin de mot de passe');
+    return true;
+  }
+  async function consumePendingSystemQr() {
+    if (!Native || typeof Native.getPendingSystemQr !== 'function') return;
+    try {
+      const r = await Native.getPendingSystemQr();
+      if (r && r.payload) handleSystemPayload(r.payload);
+    } catch (e) {}
+  }
+
+  el.autoPick.addEventListener('click', async () => {
+    if (!Native || typeof Native.captureSystemQr !== 'function') { toast('Fonction disponible seulement dans l’APK'); return; }
+    el.autoPick.disabled = true;
+    const ok = await startAutoRead();
+    el.autoPick.disabled = false;
+    if (!ok) toast('Lecture automatique indisponible ou refusée : utilise la capture d’écran');
+  });
+
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) consumePendingSystemQr(); });
+
   el.shotPick.addEventListener('click', () => { try { el.qrFile.click(); } catch (e) {} });
   el.qrFile.addEventListener('change', async () => {
     const file = el.qrFile.files && el.qrFile.files[0];
@@ -446,6 +494,12 @@
       el.manualForm.hidden = true;
       el.netRetry.addEventListener('click', detectWifi);
       el.netHit.addEventListener('click', onNetClick);
+      try {
+        if (typeof Native.addListener === 'function') {
+          Native.addListener('systemQr', () => { consumePendingSystemQr(); });
+        }
+      } catch (e) {}
+      consumePendingSystemQr();
       detectWifi();
     } else {
       el.manualForm.hidden = false;

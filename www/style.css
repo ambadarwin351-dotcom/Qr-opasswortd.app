@@ -240,6 +240,7 @@ body.native .apk-link { display: none; }
 .shz.alt { border-color: rgba(63, 224, 160, .45); background: linear-gradient(180deg, rgba(63, 224, 160, .14), rgba(63, 224, 160, .05)); }
 .shz.alt .shz-title { font-size: 15px; }
 .shz.alt .btn { width: 100%; height: 46px; font-size: 15px; gap: 8px; }
+.shz.alt .btn.ghost { height: 40px; font-size: 13.5px; }
 .adv { border-top: 1px solid var(--line); padding-top: 8px; }
 .adv > summary {
   cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px;

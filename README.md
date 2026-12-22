@@ -43,3 +43,10 @@ Depuis Android 10, une app normale ne peut pas lire le mot de passe Wi-Fi enregi
 3. Ouvrir dentsu-qr, toucher le Wi-Fi connecté → « Autoriser la lecture » → le QR s’affiche.
 
 Une fois autorisé, dentsu-qr lit le mot de passe à chaque lancement tant que Shizuku tourne (le service doit être relancé après un redémarrage du téléphone, sauf avec root).
+
+## V1.2 — lecture automatique du QR Wi-Fi (sans mot de passe, sans capture manuelle)
+
+Quand on touche le réseau connecté, dentsu-qr demande à Android l'autorisation de lire l'écran (MediaProjection), ouvre les réglages Wi-Fi, et un service de premier plan (`QrCaptureService`, type `mediaProjection`) lit l'écran en continu. Dès que le QR « Partager le Wi-Fi » d'Android apparaît (réseau → Partager), le service le décode avec ZXing (lib Java locale), enregistre le payload `WIFI:...` et ramène l'utilisateur dans l'app : le QR s'affiche directement et le mot de passe est mémorisé.
+
+- Fichiers : `android/app/src/main/java/com/dentsu/qr/QrCaptureService.java`, méthodes `captureSystemQr` / `getPendingSystemQr` dans `WifiQrPlugin.java`.
+- Repli si la lecture automatique est refusée ou indisponible : import d'une capture d'écran (jsQR) ou saisie manuelle.

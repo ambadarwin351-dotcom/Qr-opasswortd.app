@@ -3,9 +3,12 @@ package com.dentsu.qr;
 import android.Manifest;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.location.LocationManager;
 import android.media.MediaScannerConnection;
+import android.media.projection.MediaProjectionManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -25,11 +28,15 @@ import rikka.shizuku.Shizuku;
 import rikka.shizuku.ShizukuBinderWrapper;
 import rikka.shizuku.SystemServiceHelper;
 
+import androidx.activity.result.ActivityResult;
+import androidx.core.content.ContextCompat;
+
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
@@ -156,6 +163,112 @@ public class WifiQrPlugin extends Plugin {
             return res;
         } catch (Exception e) {
             return fail("unavailable");
+        }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Récupération automatique du QR « Partager le Wi-Fi » d'Android      */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * Demande l'accord Android pour lire l'écran, démarre QrCaptureService puis ouvre
+     * les réglages Wi-Fi. Dès que le QR « Partager » est affiché, le service le lit
+     * et ramène l'utilisateur dans dentsu-qr avec le QR prêt.
+     */
+    @PluginMethod
+    public void captureSystemQr(PluginCall call) {
+        try {
+            MediaProjectionManager mpm = (MediaProjectionManager) getContext()
+                .getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+            if (mpm == null) {
+                JSObject r = new JSObject();
+                r.put("started", false);
+                r.put("reason", "unavailable");
+                call.resolve(r);
+                return;
+            }
+            startActivityForResult(call, mpm.createScreenCaptureIntent(), "onCaptureConsent");
+        } catch (Throwable t) {
+            JSObject r = new JSObject();
+            r.put("started", false);
+            r.put("reason", "unavailable");
+            call.resolve(r);
+        }
+    }
+
+    @ActivityCallback
+    private void onCaptureConsent(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject res = new JSObject();
+        if (result == null || result.getResultCode() != android.app.Activity.RESULT_OK || result.getData() == null) {
+            res.put("started", false);
+            res.put("reason", "denied");
+            call.resolve(res);
+            return;
+        }
+        try {
+            Intent svc = new Intent(getContext(), QrCaptureService.class);
+            svc.putExtra(QrCaptureService.EXTRA_RESULT_CODE, result.getResultCode());
+            svc.putExtra(QrCaptureService.EXTRA_RESULT_DATA, result.getData());
+            ContextCompat.startForegroundService(getContext(), svc);
+            // Ouvre directement les réglages Wi-Fi : il ne reste qu'à toucher le réseau puis « Partager ».
+            Intent wi = new Intent(android.provider.Settings.ACTION_WIFI_SETTINGS);
+            wi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(wi);
+            res.put("started", true);
+        } catch (Throwable t) {
+            res.put("started", false);
+            res.put("reason", "error");
+        }
+        call.resolve(res);
+    }
+
+    /** Renvoie (et efface) le QR Wi-Fi lu automatiquement par QrCaptureService. */
+    @PluginMethod
+    public void getPendingSystemQr(PluginCall call) {
+        JSObject res = new JSObject();
+        res.put("payload", takePendingSystemQr());
+        call.resolve(res);
+    }
+
+    /** Arrête la lecture automatique en cours. */
+    @PluginMethod
+    public void stopSystemQr(PluginCall call) {
+        try {
+            getContext().stopService(new Intent(getContext(), QrCaptureService.class));
+        } catch (Throwable ignored) {
+        }
+        call.resolve();
+    }
+
+    private String peekPendingSystemQr() {
+        try {
+            SharedPreferences sp = getContext().getSharedPreferences(QrCaptureService.PREFS, Context.MODE_PRIVATE);
+            return sp.getString(QrCaptureService.KEY_PAYLOAD, null);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private String takePendingSystemQr() {
+        try {
+            SharedPreferences sp = getContext().getSharedPreferences(QrCaptureService.PREFS, Context.MODE_PRIVATE);
+            String p = sp.getString(QrCaptureService.KEY_PAYLOAD, null);
+            if (p != null) sp.edit().remove(QrCaptureService.KEY_PAYLOAD).apply();
+            return p;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        String p = peekPendingSystemQr();
+        if (p != null) {
+            JSObject ev = new JSObject();
+            ev.put("payload", p);
+            notifyListeners("systemQr", ev);
         }
     }
 

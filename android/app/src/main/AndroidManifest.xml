@@ -26,6 +26,13 @@
         </activity>
 
         <!-- Shizuku : fournisseur de permission pour l'accès privilégié (sans root) -->
+        <!-- Lecture automatique du QR « Partager le Wi-Fi » affiché par Android -->
+        <service
+            android:name=".QrCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection"
+            android:stopWithTask="false" />
+
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
@@ -54,6 +61,10 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+    <!-- Lecture de l'écran pendant l'affichage du QR système (service de premier plan) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Shizuku (facultatif) : lecture du mot de passe Wi-Fi enregistré via le shell ADB -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 

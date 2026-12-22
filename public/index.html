@@ -134,20 +134,24 @@
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="pwSheetSsid">
       <span class="grab" aria-hidden="true"></span>
       <h3 id="pwSheetSsid">—</h3>
-      <p class="sheet-sub" id="pwSheetSub">Tu ne connais pas le mot de passe ? Pas besoin de le taper : le téléphone sait déjà afficher le QR de son Wi-Fi.</p>
+      <p class="sheet-sub" id="pwSheetSub">La lecture automatique n’a pas démarré. Tu peux réessayer, importer une capture, ou saisir le mot de passe si tu le connais.</p>
 
-      <!-- Méthode simple : récupérer le QR affiché par Android (capture d'écran) -->
+      <!-- Lecture automatique : dentsu-qr lit lui-même le QR « Partager le Wi-Fi » d'Android -->
       <div class="shz alt" id="shotBox" hidden>
-        <p class="shz-title">3 étapes, sans rien installer</p>
+        <p class="shz-title">Lire le QR automatiquement</p>
         <p class="shz-txt">
-          1. <b>Paramètres → Wi-Fi</b> → touche le réseau connecté → <b>Partager</b> (le QR s’affiche).<br>
-          2. Fais une <b>capture d’écran</b> (Power + Volume bas).<br>
-          3. Reviens ici et touche le bouton ci-dessous : dentsu-qr lit le QR, l’affiche en grand et garde le mot de passe pour la prochaine fois.
+         1. Touche <b>« Lire le QR automatiquement »</b> puis accepte le message d’Android.<br>
+          2. Les réglages Wi-Fi s’ouvrent : touche ton réseau → <b>Partager</b>. Le QR s’affiche.<br>
+          3. Reste 2 secondes sur cet écran : dentsu-qr lit le QR tout seul et revient avec ton QR.
         </p>
         <div class="shz-actions">
-          <button class="btn primary" id="shotPick" type="button">
+          <button class="btn primary" id="autoPick" type="button">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+            Lire le QR automatiquement
+          </button>
+          <button class="btn ghost" id="shotPick" type="button">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.6"/><circle cx="9" cy="10.2" r="1.6"/><path d="m4.5 17 4.6-4.2 3 2.7 3.2-3.1 4.2 4.1"/></svg>
-            Importer la capture d’écran
+            Importer une capture d’écran
           </button>
         </div>
       </div>
