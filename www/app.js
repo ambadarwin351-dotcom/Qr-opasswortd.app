@@ -153,16 +153,17 @@
   // Lecture automatique du mot de passe (téléphone rooté, ou Shizuku sans root).
   // Renvoie { pw, source, shizuku } — shizuku ∈ unavailable | needs_permission | granted | denied.
   async function fetchPassword(ssid) {
-    if (!Native || typeof Native.getPassword !== 'function') return { pw: '', source: '', shizuku: 'unavailable' };
+    if (!Native || typeof Native.getPassword !== 'function') return { pw: '', source: '', shizuku: 'unavailable', installed: false };
     try {
       const r = await Native.getPassword({ ssid: ssid });
-      if (r && r.password) return { pw: r.password, source: r.source || 'auto', shizuku: r.shizuku || 'granted' };
-      return { pw: '', source: '', shizuku: (r && r.shizuku) || 'unavailable' };
-    } catch (e) { return { pw: '', source: '', shizuku: 'unavailable' }; }
+      const installed = !!(r && r.shizukuInstalled);
+      if (r && r.password) return { pw: r.password, source: r.source || 'auto', shizuku: r.shizuku || 'granted', installed: installed };
+      return { pw: '', source: '', shizuku: (r && r.shizuku) || 'unavailable', installed: installed };
+    } catch (e) { return { pw: '', source: '', shizuku: 'unavailable', installed: false }; }
   }
 
   // Affiche dans la feuille l'aide pour la lecture automatique selon l'état de Shizuku.
-  function renderShz(state) {
+  function renderShz(state, installed) {
     const s = state || 'unavailable';
     const box = el.shzBox;
     el.shzOpen.hidden = true; el.shzInstall.hidden = true; el.shzGrant.hidden = true;
@@ -185,18 +186,23 @@
       el.shzGrant.hidden = false; el.shzGrant.textContent = 'Réessayer';
       return;
     }
-    // unavailable
+    // unavailable : Shizuku n'est pas installé, ou son service n'est pas démarré.
     el.shzTitle.textContent = 'Lire le mot de passe automatiquement';
-    el.shzTxt.innerHTML = 'Android cache le mot de passe enregistré. Avec l’app <b>Shizuku</b> (gratuite, sans root) : installe-la, démarre son service via le débogage sans fil, puis reviens ici. dentsu-qr lira le mot de passe tout seul — aucune saisie.';
-    el.shzInstall.hidden = false; el.shzOpen.hidden = false;
+    if (installed) {
+      el.shzTxt.innerHTML = 'Shizuku est installé mais son service n’est pas démarré. Ouvre Shizuku et lance-le (bouton « Démarrer »), puis reviens ici et touche « J’ai lancé Shizuku » : dentsu-qr lira le mot de passe tout seul, sans aucune saisie.';
+      el.shzOpen.hidden = false;
+    } else {
+      el.shzTxt.innerHTML = 'Tu n’as pas besoin de connaître le mot de passe : dentsu-qr peut le lire lui-même grâce à l’app gratuite <b>Shizuku</b> (sans root).<br>1. Touche « Installer Shizuku ».<br>2. Dans Shizuku, démarre son service (débogage sans fil).<br>3. Reviens ici et touche « J’ai lancé Shizuku » : le QR s’affiche tout seul.';
+      el.shzInstall.hidden = false;
+    }
     el.shzGrant.hidden = false; el.shzGrant.textContent = 'J’ai lancé Shizuku';
   }
 
-  function openPwSheet(ssid, current, shzState) {
+  function openPwSheet(ssid, current, shzState, installed) {
     el.pwSheetSsid.textContent = ssid;
     el.pwInput.value = current || '';
     el.pwSheetSub.hidden = false;
-    renderShz(shzState || 'unavailable');
+    renderShz(shzState || 'unavailable', !!installed);
     el.pwBackdrop.hidden = false;
     setTimeout(() => { try { el.pwInput.focus(); } catch (e) {} }, 60);
   }
@@ -210,7 +216,7 @@
     // Lecture automatique : root, puis Shizuku (débogage sans fil), sinon feuille de saisie.
     const r = await fetchPassword(ssid);
     if (r && r.pw) { savePw(ssid, r.pw); showQr(ssid, r.pw, 'WPA', true); return; }
-    openPwSheet(ssid, '', r ? r.shizuku : 'unavailable');
+    openPwSheet(ssid, '', r ? r.shizuku : 'unavailable', r ? r.installed : false);
   }
 
   el.shzGrant.addEventListener('click', async () => {
@@ -226,10 +232,13 @@
       const ssid = el.pwSheetSsid.textContent;
       const r = await fetchPassword(ssid);
       if (r && r.pw) { savePw(ssid, r.pw); closePwSheet(); showQr(ssid, r.pw, 'WPA', true); return; }
-      renderShz('granted');
+      renderShz('granted', true);
       return;
     }
-    renderShz(st);
+    // État frais (Shizuku vient peut-être d'être installé / démarré).
+    let info = { state: st, installed: false };
+    try { if (typeof Native.shizukuStatus === 'function') info = await Native.shizukuStatus(); } catch (e) {}
+    renderShz(info.state || st, !!info.installed);
   });
   el.shzOpen.addEventListener('click', async () => {
     if (Native && typeof Native.openShizuku === 'function') { try { await Native.openShizuku(); } catch (e) {} }

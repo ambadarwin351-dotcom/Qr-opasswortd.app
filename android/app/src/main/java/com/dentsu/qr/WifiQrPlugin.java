@@ -170,6 +170,7 @@ public class WifiQrPlugin extends Plugin {
         res.put("password", "");
         res.put("source", "none");
         res.put("shizuku", shizukuState());
+        res.put("shizukuInstalled", isShizukuInstalled());
         if (ssid != null && !ssid.isEmpty()) {
             // 1) Téléphone rooté : lecture directe des fichiers système.
             String pw = readPasswordFromRoot(ssid);
@@ -244,7 +245,18 @@ public class WifiQrPlugin extends Plugin {
     public void shizukuStatus(PluginCall call) {
         JSObject res = new JSObject();
         res.put("state", shizukuState());
+        res.put("installed", isShizukuInstalled());
         call.resolve(res);
+    }
+
+    /** Vrai si l'application Shizuku est installée sur le téléphone. */
+    private boolean isShizukuInstalled() {
+        try {
+            getContext().getPackageManager().getPackageInfo("moe.shizuku.privileged.api", 0);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     @PluginMethod
