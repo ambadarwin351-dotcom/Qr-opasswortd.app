@@ -1,0 +1,19 @@
+# Dépendances
+node_modules/
+
+# Builds Android
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+android/local.properties
+
+# Clés de signature (conservées dans le workspace, jamais dans le dépôt)
+android/keystore/
+android/keystore.properties
+
+# Journaux / divers
+.build.log
+*.iml
+.idea/
+.DS_Store

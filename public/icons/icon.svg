@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#63f2bd"/>
+      <stop offset="1" stop-color="#0c966a"/>
+    </linearGradient>
+  </defs>
+  <rect width="108" height="108" rx="25" fill="url(#g)"/>
+  <g fill="#ffffff">
+    <path d="M26 26h16v16H26zm3 3v10h10V29zm3 3h4v4h-4z"/>
+    <path d="M66 26h16v16H66zm3 3v10h10V29zm3 3h4v4h-4z"/>
+    <path d="M26 66h16v16H26zm3 3v10h10V68zm3 3h4v4h-4z"/>
+    <rect x="48" y="26" width="5" height="5"/><rect x="56" y="32" width="5" height="5"/><rect x="48" y="40" width="5" height="5"/>
+    <rect x="40" y="48" width="5" height="5"/><rect x="48" y="48" width="6" height="6"/><rect x="58" y="48" width="5" height="5"/>
+    <rect x="26" y="48" width="8" height="5"/><rect x="74" y="48" width="8" height="5"/>
+    <rect x="48" y="58" width="5" height="5"/><rect x="40" y="66" width="5" height="5"/><rect x="48" y="66" width="6" height="6"/>
+    <rect x="58" y="66" width="5" height="5"/><rect x="66" y="58" width="5" height="5"/><rect x="76" y="58" width="6" height="5"/>
+    <rect x="56" y="76" width="5" height="6"/><rect x="66" y="76" width="6" height="6"/><rect x="76" y="68" width="6" height="6"/><rect x="76" y="78" width="6" height="5"/>
+  </g>
+</svg>

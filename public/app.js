@@ -1,0 +1,302 @@
+/* dentsu-qr — logique de l'app (web + APK Android) */
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const IS_NATIVE = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+  const Native = IS_NATIVE && window.Capacitor.Plugins ? window.Capacitor.Plugins.WifiQr : null;
+  const STORE = 'dentsuqr.v1';
+  const el = {
+    viewHome: $('viewHome'), viewQr: $('viewQr'),
+    netCard: $('netCard'), netState: $('netState'), netStateTxt: $('netStateTxt'),
+    netHit: $('netHit'), netSsid: $('netSsid'), netBadge: $('netBadge'),
+    netHelp: $('netHelp'), netHelpTxt: $('netHelpTxt'), netRetry: $('netRetry'),
+    manualForm: $('manualForm'), manualTitle: $('manualTitle'), fSsid: $('fSsid'), fPw: $('fPw'), fPwEye: $('fPwEye'), fSec: $('fSec'),
+    qrBack: $('qrBack'), qrSsid: $('qrSsid'), qrBadge: $('qrBadge'), qrCanvas: $('qrCanvas'), qrHint: $('qrHint'),
+    pwBox: $('pwBox'), pwVal: $('pwVal'), pwCopy: $('pwCopy'),
+    qrSave: $('qrSave'), qrShare: $('qrShare'),
+    pwBackdrop: $('pwBackdrop'), pwSheetSsid: $('pwSheetSsid'), pwInput: $('pwInput'), pwEye: $('pwEye'), pwCancel: $('pwCancel'), pwOk: $('pwOk'),
+    toast: $('toast'),
+  };
+  const state = { ssid: '', pw: '', sec: 'WPA', native: false };
+
+  let toastTimer = null;
+  function toast(msg) {
+    el.toast.textContent = msg;
+    el.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.toast.classList.remove('show'), 2400);
+  }
+  function loadStore() {
+    try { return JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function savedPw(ssid) {
+    const s = loadStore();
+    return (s.nets && typeof s.nets[ssid] === 'string') ? s.nets[ssid] : null;
+  }
+  function savePw(ssid, pw) {
+    try {
+      const s = loadStore();
+      s.nets = s.nets || {};
+      if (pw) s.nets[ssid] = pw; else delete s.nets[ssid];
+      localStorage.setItem(STORE, JSON.stringify(s));
+    } catch (e) {}
+  }
+
+  // Format standard : WIFI:T:WPA;S:<ssid>;P:<mot de passe>;H:false;;
+  function wifiPayload(ssid, pw, sec) {
+    const esc = (v) => String(v).replace(/([\\;,:"])/g, '\\$1');
+    const t = sec === 'nopass' ? 'nopass' : (sec === 'WEP' ? 'WEP' : 'WPA');
+    let s = 'WIFI:T:' + t + ';S:' + esc(ssid) + ';';
+    if (t !== 'nopass') s += 'P:' + esc(pw) + ';';
+    s += 'H:false;;';
+    return s;
+  }
+
+  function drawQr(text) {
+    const cv = el.qrCanvas;
+    if (typeof qrcode !== 'function') return false;
+    if (qrcode.stringToBytesFuncs && qrcode.stringToBytesFuncs['UTF-8']) {
+      qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+    }
+    const qr = qrcode(0, 'M');
+    qr.addData(text, 'Byte');
+    qr.make();
+    const n = qr.getModuleCount();
+    const quiet = 4;
+    const total = n + quiet * 2;
+    const px = Math.max(8, Math.round(620 / total));
+    const size = total * px;
+    cv.width = size;
+    cv.height = size;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = '#000000';
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (qr.isDark(r, c)) ctx.fillRect((c + quiet) * px, (r + quiet) * px, px, px);
+      }
+    }
+    return true;
+  }
+
+  function showView(which) {
+    el.viewHome.hidden = which !== 'home';
+    el.viewQr.hidden = which !== 'qr';
+    window.scrollTo(0, 0);
+  }
+
+  function showQr(ssid, pw, sec, isNativeNet) {
+    state.ssid = ssid; state.pw = sec === 'nopass' ? '' : pw; state.sec = sec || 'WPA'; state.native = !!isNativeNet;
+    const ok = drawQr(wifiPayload(state.ssid, state.pw, state.sec));
+    if (!ok) { toast('Impossible de créer le QR'); return; }
+    el.qrSsid.textContent = state.ssid;
+    el.qrBadge.textContent = isNativeNet ? 'Connecté' : 'Réseau Wi-Fi';
+    el.qrBadge.className = 'qr-badge' + (isNativeNet ? '' : ' off');
+    el.qrCanvas.setAttribute('aria-label', 'QR code du Wi-Fi ' + state.ssid);
+    el.qrHint.textContent = isNativeNet
+      ? 'Ouvre l’appareil photo de l’autre téléphone et vise ce code : il se connecte tout seul.'
+      : 'Scanne ce code avec l’appareil photo du téléphone à connecter.';
+    if (state.sec === 'nopass') {
+      el.pwVal.textContent = 'Aucun mot de passe';
+      el.pwVal.classList.add('open');
+      el.pwCopy.hidden = true;
+    } else {
+      el.pwVal.textContent = state.pw;
+      el.pwVal.classList.remove('open');
+      el.pwCopy.hidden = false;
+    }
+    showView('qr');
+  }
+
+  /* ---------- Mode APK : détection du Wi-Fi connecté ---------- */
+  function netStateBusy(txt) {
+    el.netState.hidden = false;
+    el.netStateTxt.textContent = txt;
+    el.netHit.hidden = true;
+    el.netHelp.hidden = true;
+  }
+  function netStateHelp(msg) {
+    el.netState.hidden = true;
+    el.netHit.hidden = true;
+    el.netHelp.hidden = false;
+    el.netHelpTxt.textContent = msg;
+  }
+  function netStateShow(ssid) {
+    el.netState.hidden = true;
+    el.netHelp.hidden = true;
+    el.netHit.hidden = false;
+    el.netSsid.textContent = ssid;
+  }
+
+  const HELP = {
+    permission: 'Autorise la localisation (« autoriser pendant l’utilisation ») puis active le GPS : Android exige ce réglage pour lire le nom du Wi-Fi.',
+    location_off: 'Active la localisation (GPS) dans les réglages Android puis réessaie : sans elle, le nom du Wi-Fi n’est pas lisible.',
+    wifi_off: 'Le Wi-Fi n’est pas activé. Active-le et connecte-toi à un réseau, puis réessaie.',
+    no_wifi: 'Aucun Wi-Fi connecté pour le moment. Connecte le téléphone à un réseau puis réessaie.',
+    unavailable: 'Impossible de lire le Wi-Fi sur cet appareil.',
+  };
+
+  async function detectWifi() {
+    if (!Native) return;
+    netStateBusy('Recherche du Wi-Fi connecté…');
+    try {
+      const res = await Native.getConnectedWifi();
+      if (res && res.connected && res.ssid) { netStateShow(res.ssid); return; }
+      netStateHelp(HELP[(res && res.reason) || 'unavailable'] || HELP.unavailable);
+    } catch (e) {
+      netStateHelp(HELP.unavailable);
+    }
+  }
+
+  function openPwSheet(ssid, current) {
+    el.pwSheetSsid.textContent = ssid;
+    el.pwInput.value = current || '';
+    el.pwBackdrop.hidden = false;
+    setTimeout(() => { try { el.pwInput.focus(); } catch (e) {} }, 60);
+  }
+  function closePwSheet() { el.pwBackdrop.hidden = true; }
+
+  async function onNetClick() {
+    const ssid = el.netSsid.textContent;
+    if (!ssid) return;
+    const known = savedPw(ssid);
+    if (known != null) { showQr(ssid, known, 'WPA', true); return; }
+    // Lecture automatique du mot de passe : possible seulement sur téléphone rooté.
+    if (Native && typeof Native.getPassword === 'function') {
+      try {
+        const r = await Native.getPassword({ ssid: ssid });
+        if (r && r.password) { savePw(ssid, r.password); showQr(ssid, r.password, 'WPA', true); return; }
+      } catch (e) {}
+    }
+    openPwSheet(ssid, '');
+  }
+
+  /* ---------- Mode web : formulaire manuel ---------- */
+  el.manualForm.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const ssid = el.fSsid.value.trim();
+    const sec = el.fSec.value;
+    const pw = el.fPw.value;
+    if (!ssid) { toast('Entre le nom du réseau Wi-Fi'); el.fSsid.focus(); return; }
+    if (sec !== 'nopass' && !pw) { toast('Entre le mot de passe du Wi-Fi'); el.fPw.focus(); return; }
+    if (sec === 'WPA' && (pw.length < 8 || pw.length > 63)) { toast('Un mot de passe WPA fait 8 à 63 caractères'); el.fPw.focus(); return; }
+    if (sec !== 'nopass') savePw(ssid, pw);
+    showQr(ssid, pw, sec, false);
+  });
+
+  el.pwOk.addEventListener('click', () => {
+    const ssid = el.pwSheetSsid.textContent;
+    const pw = el.pwInput.value;
+    if (!pw) { toast('Entre le mot de passe du Wi-Fi'); el.pwInput.focus(); return; }
+    if (pw.length < 8 || pw.length > 63) { toast('Un mot de passe WPA fait 8 à 63 caractères'); el.pwInput.focus(); return; }
+    savePw(ssid, pw);
+    closePwSheet();
+    showQr(ssid, pw, 'WPA', true);
+  });
+  el.pwInput.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); el.pwOk.click(); } });
+  el.pwCancel.addEventListener('click', closePwSheet);
+  el.pwBackdrop.addEventListener('click', (ev) => { if (ev.target === el.pwBackdrop) closePwSheet(); });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !el.pwBackdrop.hidden) closePwSheet(); });
+
+  function bindEye(btn, input) {
+    btn.addEventListener('click', () => {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.setAttribute('aria-pressed', String(show));
+      btn.setAttribute('aria-label', show ? 'Masquer le mot de passe' : 'Afficher le mot de passe');
+    });
+  }
+  bindEye(el.fPwEye, el.fPw);
+  bindEye(el.pwEye, el.pwInput);
+
+  async function copyText(txt) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(txt); return true; }
+    } catch (e) {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = txt; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, 9999);
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
+  }
+  el.pwCopy.addEventListener('click', async () => {
+    const ok = await copyText(state.pw);
+    toast(ok ? 'Mot de passe copié' : 'Copie impossible');
+  });
+
+  function safeName(ssid) {
+    return String(ssid).replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'wifi';
+  }
+  function canvasToBase64() {
+    return el.qrCanvas.toDataURL('image/png').split(',')[1] || '';
+  }
+  el.qrSave.addEventListener('click', async () => {
+    const fileName = 'qrcode-wifi-' + safeName(state.ssid) + '.png';
+    if (Native && typeof Native.saveImage === 'function') {
+      try {
+        const r = await Native.saveImage({ base64: canvasToBase64(), fileName: fileName });
+        toast(r && r.path ? 'Image enregistrée : ' + r.path : 'Image enregistrée dans Images');
+      } catch (e) { toast('Enregistrement impossible'); }
+      return;
+    }
+    el.qrCanvas.toBlob((blob) => {
+      if (!blob) { toast('Enregistrement impossible'); return; }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = fileName;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      toast('Image enregistrée');
+    }, 'image/png');
+  });
+
+  el.qrShare.addEventListener('click', async () => {
+    const text = state.sec === 'nopass'
+      ? 'Wi-Fi : ' + state.ssid + ' (sans mot de passe)'
+      : 'Wi-Fi : ' + state.ssid + ' — Mot de passe : ' + state.pw;
+    try {
+      if (navigator.share) {
+        const blob = await new Promise((res) => el.qrCanvas.toBlob(res, 'image/png'));
+        const file = blob ? new File([blob], 'qrcode-wifi-' + safeName(state.ssid) + '.png', { type: 'image/png' }) : null;
+        if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: 'Wi-Fi ' + state.ssid, text: text });
+        } else {
+          await navigator.share({ title: 'Wi-Fi ' + state.ssid, text: text });
+        }
+        return;
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+    const ok = await copyText(text);
+    toast(ok ? 'Code Wi-Fi copié (SSID + mot de passe)' : 'Partage indisponible');
+  });
+
+  el.qrBack.addEventListener('click', () => showView('home'));
+
+  function init() {
+    document.body.classList.toggle('native', IS_NATIVE);
+    if (IS_NATIVE) {
+      el.netCard.hidden = false;
+      el.manualForm.hidden = true;
+      el.netRetry.addEventListener('click', detectWifi);
+      el.netHit.addEventListener('click', onNetClick);
+      detectWifi();
+    } else {
+      el.manualForm.hidden = false;
+      el.netCard.hidden = true;
+      try {
+        const s = loadStore();
+        const ssids = s.nets ? Object.keys(s.nets) : [];
+        if (ssids.length === 1) { el.fSsid.value = ssids[0]; el.fPw.value = s.nets[ssids[0]] || ''; }
+      } catch (e) {}
+    }
+  }
+  init();
+
+  window.dentsuQr = { wifiPayload: wifiPayload, showQr: showQr, showView: showView };
+})();

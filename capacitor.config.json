@@ -1,0 +1,9 @@
+{
+  "appId": "com.dentsu.qr",
+  "appName": "dentsu-qr",
+  "webDir": "www",
+  "backgroundColor": "#07110fff",
+  "android": {
+    "allowMixedContent": false
+  }
+}
