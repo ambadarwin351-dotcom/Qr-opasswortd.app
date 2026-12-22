@@ -52,11 +52,15 @@ public class QrCaptureService extends Service {
     public static final String EXTRA_RESULT_DATA = "resultData";
     public static final String PREFS = "dentsuqr_native";
     public static final String KEY_PAYLOAD = "pending_payload";
+    public static final String KEY_STATUS = "pending_status";
+    public static final String STATUS_FOUND = "found";
+    public static final String STATUS_TIMEOUT = "timeout";
 
     private static final String TAG = "dentsu-qr";
     private static final String CHANNEL_ID = "dentsu_qr_capture";
     private static final int NOTIF_ID = 47022;
-    private static final long TIMEOUT_MS = 120000;
+    private static final long TIMEOUT_RECENT_MS = 120000;
+    private static final long TIMEOUT_OLD_MS = 45000;
     private static final long MIN_INTERVAL_MS = 350;
 
     private MediaProjection projection;
@@ -185,10 +189,9 @@ public class QrCaptureService extends Service {
                 if (img == null) return;
                 try {
                     long now = SystemClock.elapsedRealtime();
-                    if (now - startedAt > TIMEOUT_MS) {
+                    if (now - startedAt > timeoutLimit()) {
                         Log.i(TAG, "capture timeout");
-                        shutdown();
-                        stopSelf();
+                        timedOut();
                         return;
                     }
                     if (now - lastDecodeAt < MIN_INTERVAL_MS) return;
@@ -284,19 +287,38 @@ public class QrCaptureService extends Service {
         return null;
     }
 
+    /** Android 10+ : 2 minutes pour trouver le QR. Android 9 et moins : 45 s (le QR système n'existe pas toujours). */
+    private long timeoutLimit() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? TIMEOUT_RECENT_MS : TIMEOUT_OLD_MS;
+    }
+
     /** QR trouvé : on enregistre le contenu et on ramène l'utilisateur dans dentsu-qr. */
     private void found(String payload) {
         try {
             SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
-            sp.edit().putString(KEY_PAYLOAD, payload).apply();
+            sp.edit().putString(KEY_PAYLOAD, payload).putString(KEY_STATUS, STATUS_FOUND).apply();
         } catch (Throwable ignored) {
         }
+        bringAppToFront(payload);
+    }
+
+    /** Aucun QR trouvé à temps : on prévient l'app et on la ramène pour proposer les solutions de repli. */
+    private void timedOut() {
+        try {
+            SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+            sp.edit().remove(KEY_PAYLOAD).putString(KEY_STATUS, STATUS_TIMEOUT).apply();
+        } catch (Throwable ignored) {
+        }
+        bringAppToFront(null);
+    }
+
+    private void bringAppToFront(String payload) {
         shutdown();
         try {
             Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
             if (launch != null) {
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                launch.putExtra("dentsuqr_payload", payload);
+                if (payload != null) launch.putExtra("dentsuqr_payload", payload);
                 startActivity(launch);
             }
         } catch (Throwable t) {

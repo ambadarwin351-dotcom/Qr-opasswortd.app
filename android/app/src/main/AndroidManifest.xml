@@ -25,6 +25,13 @@
 
         </activity>
 
+        <!-- Scanner de QR code avec l'appareil photo -->
+        <activity
+            android:name=".QrScannerActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
         <!-- Shizuku : fournisseur de permission pour l'accès privilégié (sans root) -->
         <!-- Lecture automatique du QR « Partager le Wi-Fi » affiché par Android -->
         <service
@@ -51,6 +58,11 @@
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
     </application>
+
+    <!-- Scanner un QR code avec l'appareil photo -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <!-- Permissions -->
     <uses-permission android:name="android.permission.INTERNET" />

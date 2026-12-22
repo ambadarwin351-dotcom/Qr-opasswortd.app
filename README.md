@@ -50,3 +50,12 @@ Quand on touche le réseau connecté, dentsu-qr demande à Android l'autorisatio
 
 - Fichiers : `android/app/src/main/java/com/dentsu/qr/QrCaptureService.java`, méthodes `captureSystemQr` / `getPendingSystemQr` dans `WifiQrPlugin.java`.
 - Repli si la lecture automatique est refusée ou indisponible : import d'une capture d'écran (jsQR) ou saisie manuelle.
+
+## V1.3 — menu (3 traits), scanner caméra et Android 9
+
+- **Menu en haut à droite (☰)** avec 3 entrées :
+  1. **Scanner un QR** (appareil photo) : `QrScannerActivity` (aperçu caméra + cadre de visée + torche, décodage ZXing). Un QR Wi-Fi est affiché directement (mot de passe mémorisé) ; tout autre QR ouvre une fiche d'informations (type, contenu, copier, ouvrir).
+  2. **Android 9 et moins** : explique la limite et ouvre la saisie du mot de passe (une seule fois → QR gardé), ou la lecture root/Shizuku si déjà disponible. Aucune installation d'autre application n'est proposée (Shizuku retiré de l'interface).
+  3. **Importer une capture d'écran** (comme avant).
+- **Android 9 et moins** : la lecture automatique s'arrête au bout de 45 s (au lieu de 120 s), ramène l'utilisateur dans l'app et ouvre la feuille de repli. Si l'utilisateur revient sans QR, la feuille s'ouvre après ~3 s. La lecture Shizuku (si Shizuku est déjà actif) gère l'API Android 9 sans paramètre.
+- Permissions ajoutées : `CAMERA` (+ feature caméra non obligatoire).

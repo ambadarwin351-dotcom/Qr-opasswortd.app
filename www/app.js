@@ -17,9 +17,25 @@
     pwBackdrop: $('pwBackdrop'), pwSheetSsid: $('pwSheetSsid'), pwSheetSub: $('pwSheetSub'), pwInput: $('pwInput'), pwEye: $('pwEye'), pwCancel: $('pwCancel'), pwOk: $('pwOk'),
     shzBox: $('shzBox'), shzTitle: $('shzTitle'), shzTxt: $('shzTxt'), shzOpen: $('shzOpen'), shzInstall: $('shzInstall'), shzGrant: $('shzGrant'), sheetOr: $('sheetOr'),
     shotBox: $('shotBox'), shotPick: $('shotPick'), autoPick: $('autoPick'), advBox: $('advBox'), qrFile: $('qrFile'), pwField: $('pwField'),
+    oldNote: $('oldNote'),
+    menuBtn: $('menuBtn'), menuPanel: $('menuPanel'), menuScan: $('menuScan'), menuOld: $('menuOld'), menuShot: $('menuShot'),
+    scanBackdrop: $('scanBackdrop'), scanType: $('scanType'), scanBody: $('scanBody'), scanClose: $('scanClose'), scanCopy: $('scanCopy'), scanOpen: $('scanOpen'),
     toast: $('toast'),
   };
   const state = { ssid: '', pw: '', sec: 'WPA', native: false };
+
+  const SHEET_SUB_DEFAULT = 'La lecture automatique n’a pas démarré. Tu peux réessayer, importer une capture, ou saisir le mot de passe si tu le connais.';
+  const OLD_NOTE = 'Android 9 ou moins : si l’écran Wi-Fi n’a pas de bouton « Partager » ou QR, le téléphone ne peut pas montrer son mot de passe. Saisis-le une seule fois (demande-le à la personne qui gère le Wi-Fi) : dentsu-qr créera le QR et le gardera.';
+  const OLD_TIMEOUT_NOTICE = 'Aucun QR trouvé. Ton téléphone (Android 9 ou moins) n’a peut-être pas de bouton « Partager » dans Wi-Fi : il ne peut alors pas montrer son mot de passe. Saisis-le une seule fois ci-dessous : dentsu-qr créera le QR et le gardera.';
+  const TIMEOUT_NOTICE = 'Aucun QR trouvé à temps. Réessaie la lecture automatique, importe une capture, ou saisis le mot de passe si tu le connais.';
+
+  let deviceSdk = 0;
+  let lastAuth = null;
+  let autoReadActive = false;
+  let autoReadStartedAt = 0;
+  let autoReadTimer = 0;
+  let scanOpenUrl = '';
+  let scanRaw = '';
 
   let toastTimer = null;
   function toast(msg) {
@@ -206,6 +222,7 @@
     netStateBusy('Recherche du Wi-Fi connecté…');
     try {
       const res = await Native.getConnectedWifi();
+      if (res && typeof res.sdk === 'number') deviceSdk = res.sdk;
       if (res && res.connected && res.ssid) { netStateShow(res.ssid); return; }
       netStateHelp(HELP[(res && res.reason) || 'unavailable'] || HELP.unavailable);
     } catch (e) {
@@ -226,50 +243,27 @@
   }
 
   // Affiche dans la feuille l'aide pour la lecture automatique selon l'état de Shizuku.
-  function renderShz(state, installed) {
-    const s = state || 'unavailable';
-    const box = el.shzBox;
-    el.shzOpen.hidden = true; el.shzInstall.hidden = true; el.shzGrant.hidden = true;
-    if (!Native) {
-      el.shotBox.hidden = true; el.advBox.hidden = true; box.hidden = true;
-      el.sheetOr.hidden = true; el.pwSheetSub.hidden = false; el.pwField.hidden = false;
-      return;
-    }
-    el.shotBox.hidden = false; el.advBox.hidden = false; box.hidden = false;
-    el.sheetOr.hidden = false; el.pwSheetSub.hidden = false; el.pwField.hidden = false;
-    if (s === 'granted') {
-      el.shzTitle.textContent = 'Lecture automatique indisponible pour ce réseau';
-      el.shzTxt.innerHTML = 'Le mot de passe de ce réseau n’a pas pu être lu (réseau géré par une autre application ou par l’entreprise). Saisis-le ci-dessous : il sera mémorisé sur ce téléphone.';
-      return;
-    }
-    if (s === 'needs_permission') {
-      el.shzTitle.textContent = 'Lire le mot de passe automatiquement';
-      el.shzTxt.innerHTML = 'Shizuku est actif. Autorise dentsu-qr à lire le mot de passe enregistré : le QR s’affichera tout seul les prochaines fois.';
-      el.shzGrant.hidden = false; el.shzGrant.textContent = 'Autoriser la lecture';
-      return;
-    }
-    if (s === 'denied') {
-      el.shzTitle.textContent = 'Autorisation refusée';
-      el.shzTxt.innerHTML = 'Tu peux réessayer, ou saisir le mot de passe ci-dessous une seule fois (il sera mémorisé).';
-      el.shzGrant.hidden = false; el.shzGrant.textContent = 'Réessayer';
-      return;
-    }
-    // unavailable : Shizuku n'est pas installé, ou son service n'est pas démarré.
-    el.shzTitle.textContent = 'Lire le mot de passe automatiquement';
-    if (installed) {
-      el.shzTxt.innerHTML = 'Shizuku est installé mais son service n’est pas démarré. Ouvre Shizuku et lance-le (bouton « Démarrer »), puis reviens ici et touche « J’ai lancé Shizuku » : dentsu-qr lira le mot de passe tout seul, sans aucune saisie.';
-      el.shzOpen.hidden = false;
-    } else {
-      el.shzTxt.innerHTML = 'Tu n’as pas besoin de connaître le mot de passe : dentsu-qr peut le lire lui-même grâce à l’app gratuite <b>Shizuku</b> (sans root).<br>1. Touche « Installer Shizuku ».<br>2. Dans Shizuku, démarre son service (débogage sans fil).<br>3. Reviens ici et touche « J’ai lancé Shizuku » : le QR s’affiche tout seul.';
-      el.shzInstall.hidden = false;
-    }
-    el.shzGrant.hidden = false; el.shzGrant.textContent = 'J’ai lancé Shizuku';
+  // Shizuku retiré de l'app : aucune installation d'autre application n'est proposée.
+  function renderShz() {
+    if (el.advBox) el.advBox.hidden = true;
+    if (el.shzBox) el.shzBox.hidden = true;
+    if (el.shzInstall) el.shzInstall.hidden = true;
+    if (el.shzOpen) el.shzOpen.hidden = true;
+    if (el.shzGrant) el.shzGrant.hidden = true;
+    el.shotBox.hidden = !Native;
+    el.sheetOr.hidden = !Native;
+    el.pwSheetSub.hidden = false;
+    el.pwField.hidden = false;
   }
 
-  function openPwSheet(ssid, current, shzState, installed) {
+  function openPwSheet(ssid, current, shzState, installed, notice) {
     el.pwSheetSsid.textContent = ssid;
     el.pwInput.value = current || '';
     el.pwSheetSub.hidden = false;
+    el.pwSheetSub.textContent = notice || SHEET_SUB_DEFAULT;
+    const old = isOldAndroid();
+    el.oldNote.hidden = !old;
+    if (old) el.oldNote.textContent = OLD_NOTE;
     renderShz(shzState || 'unavailable', !!installed);
     el.pwBackdrop.hidden = false;
     setTimeout(() => { try { el.pwInput.focus(); } catch (e) {} }, 60);
@@ -278,11 +272,19 @@
 
   // Lance la lecture automatique du QR « Partager le Wi-Fi » affiché par Android.
   // Renvoie true si la lecture démarre (ou si le QR a été récupéré entre-temps).
+  function stopAutoReadFlag() {
+    autoReadActive = false;
+    clearTimeout(autoReadTimer);
+    autoReadTimer = 0;
+  }
+
   async function startAutoRead() {
     if (!Native || typeof Native.captureSystemQr !== 'function') return false;
     let res = null;
     try { res = await Native.captureSystemQr(); } catch (e) {}
     if (res && res.started) {
+      autoReadActive = true;
+      autoReadStartedAt = Date.now();
       closePwSheet();
       toast('Touche ton Wi-Fi puis « Partager » : dentsu-qr lit le QR');
       return true;
@@ -297,6 +299,7 @@
     if (known != null) { showQr(ssid, known, 'WPA', true); return; }
     // 1) Lecture silencieuse : root, puis Shizuku (s'il est déjà actif).
     const r = await fetchPassword(ssid);
+    lastAuth = r;
     if (r && r.pw) { savePw(ssid, r.pw); showQr(ssid, r.pw, 'WPA', true); return; }
     // 2) Lecture automatique du QR affiché par Android (aucun mot de passe à savoir).
     netStateBusy('Lecture du QR de ton Wi-Fi…');
@@ -307,7 +310,7 @@
     openPwSheet(ssid, '', r ? r.shizuku : 'unavailable', r ? r.installed : false);
   }
 
-  el.shzGrant.addEventListener('click', async () => {
+  if (el.shzGrant) el.shzGrant.addEventListener('click', async () => {
     if (!Native || typeof Native.requestShizuku !== 'function') return;
     el.shzGrant.disabled = true;
     let st = 'unavailable';
@@ -332,6 +335,7 @@
   function handleSystemPayload(payload) {
     const info = parseWifiPayload(payload);
     if (!info || !info.ssid) return false;
+    stopAutoReadFlag();
     if (info.sec !== 'nopass' && info.pw) savePw(info.ssid, info.pw);
     try { el.pwBackdrop.hidden = true; } catch (e) {}
     showQr(info.ssid, info.pw, info.sec, true);
@@ -339,11 +343,43 @@
     return true;
   }
   async function consumePendingSystemQr() {
-    if (!Native || typeof Native.getPendingSystemQr !== 'function') return;
+    if (!Native || typeof Native.getPendingSystemQr !== 'function') return false;
     try {
       const r = await Native.getPendingSystemQr();
-      if (r && r.payload) handleSystemPayload(r.payload);
+      if (r && r.payload) { handleSystemPayload(r.payload); return true; }
+      if (r && r.timeout) {
+        stopAutoReadFlag();
+        const ssid = el.netSsid.textContent;
+        if (ssid && savedPw(ssid) == null && el.pwBackdrop.hidden) {
+          openPwSheet(ssid, '', (lastAuth && lastAuth.shizuku) || 'unavailable', !!(lastAuth && lastAuth.installed),
+            isOldAndroid() ? OLD_TIMEOUT_NOTICE : TIMEOUT_NOTICE);
+        }
+        return true;
+      }
     } catch (e) {}
+    return false;
+  }
+
+  // L'utilisateur revient dans l'app : soit le QR est prêt, soit il est revenu sans QR
+  // (téléphone sans écran « Partager ») → on arrête la lecture et on propose le repli.
+  async function onAppVisible() {
+    const got = await consumePendingSystemQr();
+    if (got || !autoReadActive) return;
+    clearTimeout(autoReadTimer);
+    const wait = Math.max(1400, 2800 - (Date.now() - autoReadStartedAt));
+    autoReadTimer = setTimeout(async () => {
+      autoReadTimer = 0;
+      if (document.hidden || !autoReadActive) return;
+      if (await consumePendingSystemQr()) return;
+      if (document.hidden || !autoReadActive) return;
+      stopAutoReadFlag();
+      try { if (Native && typeof Native.stopSystemQr === 'function') await Native.stopSystemQr(); } catch (e) {}
+      const ssid = el.netSsid.textContent;
+      if (ssid && savedPw(ssid) == null && el.pwBackdrop.hidden) {
+        openPwSheet(ssid, '', (lastAuth && lastAuth.shizuku) || 'unavailable', !!(lastAuth && lastAuth.installed),
+          isOldAndroid() ? OLD_TIMEOUT_NOTICE : TIMEOUT_NOTICE);
+      }
+    }, wait);
   }
 
   el.autoPick.addEventListener('click', async () => {
@@ -354,7 +390,113 @@
     if (!ok) toast('Lecture automatique indisponible ou refusée : utilise la capture d’écran');
   });
 
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) consumePendingSystemQr(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) onAppVisible(); });
+
+  /* ---------- Menu 3 traits (haut à droite) ---------- */
+  function closeMenu() {
+    el.menuPanel.hidden = true;
+    el.menuBtn.setAttribute('aria-expanded', 'false');
+  }
+  el.menuBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = el.menuPanel.hidden;
+    el.menuPanel.hidden = !open;
+    el.menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  document.addEventListener('click', (e) => {
+    if (!el.menuPanel.hidden && !el.menuPanel.contains(e.target) && !el.menuBtn.contains(e.target)) closeMenu();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMenu(); el.scanBackdrop.hidden = true; } });
+
+  /* ---------- Fiche d'informations d'un QR scanné (n'importe quel QR) ---------- */
+  function describeQr(text) {
+    const raw = String(text || '').trim();
+    const low = raw.toLowerCase();
+    const lines = [];
+    let type = 'Texte';
+    let openUrl = '';
+    if (/^https?:\/\//i.test(raw)) { type = 'Lien web'; openUrl = raw; }
+    else if (low.indexOf('mailto:') === 0) { type = 'E-mail'; lines.push('Adresse : ' + raw.slice(7).split('?')[0]); openUrl = raw; }
+    else if (low.indexOf('tel:') === 0) { type = 'Numéro de téléphone'; lines.push('Numéro : ' + raw.slice(4)); openUrl = raw; }
+    else if (low.indexOf('smsto:') === 0 || low.indexOf('sms:') === 0) { type = 'SMS'; openUrl = raw; }
+    else if (/^begin:vcard/i.test(raw)) {
+      type = 'Contact';
+      const pick = (re) => { const m = raw.match(re); return m ? m[1].trim() : ''; };
+      const clean = (v) => v.replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\n/gi, ' ');
+      const fn = pick(/FN[^:]*:([^\r\n]+)/i);
+      const org = pick(/ORG[^:]*:([^\r\n]+)/i);
+      const tel = pick(/TEL[^:]*:([^\r\n]+)/i);
+      const mail = pick(/EMAIL[^:]*:([^\r\n]+)/i);
+      if (fn) lines.push('Nom : ' + clean(fn));
+      if (org) lines.push('Organisation : ' + clean(org));
+      if (tel) lines.push('Téléphone : ' + tel);
+      if (mail) lines.push('E-mail : ' + mail);
+    }
+    else if (low.indexOf('geo:') === 0) { type = 'Position GPS'; openUrl = raw; }
+    else if (low.indexOf('mecard:') === 0) { type = 'Contact'; }
+    return { type: type, lines: lines, openUrl: openUrl, raw: raw };
+  }
+
+  function showScanInfo(text) {
+    const info = describeQr(text);
+    scanOpenUrl = info.openUrl;
+    scanRaw = info.raw;
+    el.scanType.textContent = info.type;
+    el.scanBody.textContent = (info.lines.length ? info.lines.join('\n') + '\n\n' : '') + info.raw;
+    el.scanOpen.hidden = !info.openUrl;
+    el.scanBackdrop.hidden = false;
+  }
+  el.scanClose.addEventListener('click', () => { el.scanBackdrop.hidden = true; });
+  el.scanCopy.addEventListener('click', async () => {
+    const ok = await copyText(scanRaw);
+    toast(ok ? 'Contenu copié' : 'Copie impossible');
+  });
+  el.scanOpen.addEventListener('click', () => {
+    if (!scanOpenUrl) return;
+    try { window.open(scanOpenUrl, '_blank'); } catch (e) {}
+    toast('Ouverture…');
+  });
+
+  /* ---------- Scanner un QR avec l'appareil photo ---------- */
+  async function scanAnyQr() {
+    if (!Native || typeof Native.scanQrWithCamera !== 'function') { toast('Scanner disponible dans l’APK Android'); return; }
+    let res = null;
+    try { res = await Native.scanQrWithCamera(); } catch (e) {}
+    if (!res || !res.text) {
+      if (res && res.reason === 'permission') toast('Autorise l’appareil photo pour scanner un QR');
+      return;
+    }
+    const text = res.text;
+    // QR Wi-Fi → on l'affiche directement et on garde le mot de passe
+    const wifi = parseWifiPayload(text);
+    if (wifi && wifi.ssid) {
+      stopAutoReadFlag();
+      if (wifi.sec !== 'nopass' && wifi.pw) savePw(wifi.ssid, wifi.pw);
+      try { el.pwBackdrop.hidden = true; } catch (e) {}
+      showQr(wifi.ssid, wifi.pw, wifi.sec, true);
+      toast('QR Wi-Fi scanné : mot de passe mémorisé');
+      return;
+    }
+    showScanInfo(text);
+  }
+
+  el.menuScan.addEventListener('click', () => { closeMenu(); scanAnyQr(); });
+  el.menuShot.addEventListener('click', () => { closeMenu(); try { el.qrFile.click(); } catch (e) {} });
+  el.menuOld.addEventListener('click', async () => {
+    closeMenu();
+    if (!Native) { toast('Disponible dans l’APK Android'); return; }
+    try { if (typeof Native.stopSystemQr === 'function') await Native.stopSystemQr(); } catch (e) {}
+    stopAutoReadFlag();
+    const ssid = el.netSsid.textContent;
+    if (!ssid) { toast('Connecte d’abord le téléphone au Wi-Fi'); return; }
+    const known = savedPw(ssid);
+    if (known != null) { showQr(ssid, known, 'WPA', true); return; }
+    const r = await fetchPassword(ssid);
+    lastAuth = r;
+    if (r && r.pw) { savePw(ssid, r.pw); showQr(ssid, r.pw, 'WPA', true); return; }
+    openPwSheet(ssid, '', r ? r.shizuku : 'unavailable', r ? r.installed : false,
+      isOldAndroid() ? OLD_TIMEOUT_NOTICE : 'Ton téléphone ne partage peut-être pas le QR : essaie la lecture automatique, une capture, ou saisis le mot de passe une seule fois.');
+  });
 
   el.shotPick.addEventListener('click', () => { try { el.qrFile.click(); } catch (e) {} });
   el.qrFile.addEventListener('change', async () => {
@@ -372,13 +514,6 @@
     closePwSheet();
     showQr(ssid, info.pw, info.sec, true);
     toast('QR récupéré : plus besoin de mot de passe');
-  });
-
-  el.shzOpen.addEventListener('click', async () => {
-    if (Native && typeof Native.openShizuku === 'function') { try { await Native.openShizuku(); } catch (e) {} }
-  });
-  el.shzInstall.addEventListener('click', async () => {
-    if (Native && typeof Native.openShizukuInstall === 'function') { try { await Native.openShizukuInstall(); } catch (e) {} }
   });
 
   /* ---------- Mode web : formulaire manuel ---------- */

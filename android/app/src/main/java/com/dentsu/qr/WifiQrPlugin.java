@@ -67,6 +67,10 @@ import java.util.regex.Pattern;
         @Permission(
             alias = "location",
             strings = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }
+        ),
+        @Permission(
+            alias = "camera",
+            strings = { Manifest.permission.CAMERA }
         )
     }
 )
@@ -108,6 +112,7 @@ public class WifiQrPlugin extends Plugin {
         JSObject res = new JSObject();
         res.put("connected", false);
         res.put("reason", reason);
+        res.put("sdk", Build.VERSION.SDK_INT);
         return res;
     }
 
@@ -160,6 +165,7 @@ public class WifiQrPlugin extends Plugin {
             JSObject res = new JSObject();
             res.put("connected", true);
             res.put("ssid", ssid);
+            res.put("sdk", Build.VERSION.SDK_INT);
             return res;
         } catch (Exception e) {
             return fail("unavailable");
@@ -227,7 +233,9 @@ public class WifiQrPlugin extends Plugin {
     @PluginMethod
     public void getPendingSystemQr(PluginCall call) {
         JSObject res = new JSObject();
-        res.put("payload", takePendingSystemQr());
+        String payload = takePendingSystemQr();
+        res.put("payload", payload);
+        res.put("timeout", payload == null && takePendingTimeout());
         call.resolve(res);
     }
 
@@ -254,22 +262,104 @@ public class WifiQrPlugin extends Plugin {
         try {
             SharedPreferences sp = getContext().getSharedPreferences(QrCaptureService.PREFS, Context.MODE_PRIVATE);
             String p = sp.getString(QrCaptureService.KEY_PAYLOAD, null);
-            if (p != null) sp.edit().remove(QrCaptureService.KEY_PAYLOAD).apply();
+            if (p != null) {
+                sp.edit().remove(QrCaptureService.KEY_PAYLOAD).remove(QrCaptureService.KEY_STATUS).apply();
+            }
             return p;
         } catch (Throwable t) {
             return null;
         }
     }
 
+    private boolean isTimeoutPending() {
+        try {
+            SharedPreferences sp = getContext().getSharedPreferences(QrCaptureService.PREFS, Context.MODE_PRIVATE);
+            return QrCaptureService.STATUS_TIMEOUT.equals(sp.getString(QrCaptureService.KEY_STATUS, null));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private boolean takePendingTimeout() {
+        try {
+            SharedPreferences sp = getContext().getSharedPreferences(QrCaptureService.PREFS, Context.MODE_PRIVATE);
+            boolean to = QrCaptureService.STATUS_TIMEOUT.equals(sp.getString(QrCaptureService.KEY_STATUS, null));
+            if (to) sp.edit().remove(QrCaptureService.KEY_STATUS).remove(QrCaptureService.KEY_PAYLOAD).apply();
+            return to;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     @Override
     protected void handleOnResume() {
         super.handleOnResume();
-        String p = peekPendingSystemQr();
-        if (p != null) {
-            JSObject ev = new JSObject();
-            ev.put("payload", p);
-            notifyListeners("systemQr", ev);
+        try {
+            String p = peekPendingSystemQr();
+            boolean to = isTimeoutPending();
+            if (p != null || to) {
+                JSObject ev = new JSObject();
+                ev.put("payload", p);
+                ev.put("timeout", to);
+                notifyListeners("systemQr", ev);
+            }
+        } catch (Throwable ignored) {
         }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Scanner de QR code avec l'appareil photo                            */
+    /* ------------------------------------------------------------------ */
+
+    /** Ouvre le scanner caméra (lit n'importe quel QR) et renvoie son contenu. */
+    @PluginMethod
+    public void scanQrWithCamera(PluginCall call) {
+        if (getPermissionState("camera") != PermissionState.GRANTED) {
+            requestPermissionForAlias("camera", call, "cameraPermsCallback");
+            return;
+        }
+        launchScanner(call);
+    }
+
+    @PermissionCallback
+    private void cameraPermsCallback(PluginCall call) {
+        if (call == null) return;
+        if (getPermissionState("camera") != PermissionState.GRANTED) {
+            JSObject r = new JSObject();
+            r.put("cancelled", true);
+            r.put("reason", "permission");
+            call.resolve(r);
+            return;
+        }
+        launchScanner(call);
+    }
+
+    private void launchScanner(PluginCall call) {
+        try {
+            Intent i = new Intent(getContext(), QrScannerActivity.class);
+            startActivityForResult(call, i, "onScanResult");
+        } catch (Throwable t) {
+            JSObject r = new JSObject();
+            r.put("cancelled", true);
+            r.put("reason", "unavailable");
+            call.resolve(r);
+        }
+    }
+
+    @ActivityCallback
+    private void onScanResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject res = new JSObject();
+        if (result != null && result.getResultCode() == android.app.Activity.RESULT_OK && result.getData() != null) {
+            String txt = result.getData().getStringExtra(QrScannerActivity.EXTRA_TEXT);
+            if (txt != null && !txt.isEmpty()) {
+                res.put("text", txt);
+                call.resolve(res);
+                return;
+            }
+        }
+        res.put("cancelled", true);
+        call.resolve(res);
     }
 
     /* ------------------------------------------------------------------ */
@@ -495,6 +585,15 @@ public class WifiQrPlugin extends Plugin {
                         String.class);
                     m.setAccessible(true);
                     result = m.invoke(iWifi, pkg);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (result == null) {
+                // Android 9 (API 28) : getPrivilegedConfiguredNetworks() sans paramètre
+                try {
+                    Method m = HiddenApiBypass.getDeclaredMethod(iface, "getPrivilegedConfiguredNetworks");
+                    m.setAccessible(true);
+                    result = m.invoke(iWifi);
                 } catch (Throwable ignored) {
                 }
             }
