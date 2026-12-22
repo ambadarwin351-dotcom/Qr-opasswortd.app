@@ -250,9 +250,7 @@ public class WifiQrPlugin extends Plugin {
     @PluginMethod
     public void getPendingSystemQr(PluginCall call) {
         JSObject res = new JSObject();
-        String payload = takePendingSystemQr();
-        res.put("payload", payload);
-        res.put("timeout", payload == null && takePendingTimeout());
+        res.put("payload", takePendingSystemQr());
         call.resolve(res);
     }
 
@@ -279,48 +277,21 @@ public class WifiQrPlugin extends Plugin {
         try {
             SharedPreferences sp = getContext().getSharedPreferences(QrCaptureService.PREFS, Context.MODE_PRIVATE);
             String p = sp.getString(QrCaptureService.KEY_PAYLOAD, null);
-            if (p != null) {
-                sp.edit().remove(QrCaptureService.KEY_PAYLOAD).remove(QrCaptureService.KEY_STATUS).apply();
-            }
+            if (p != null) sp.edit().remove(QrCaptureService.KEY_PAYLOAD).apply();
             return p;
         } catch (Throwable t) {
             return null;
         }
     }
 
-    private boolean isTimeoutPending() {
-        try {
-            SharedPreferences sp = getContext().getSharedPreferences(QrCaptureService.PREFS, Context.MODE_PRIVATE);
-            return QrCaptureService.STATUS_TIMEOUT.equals(sp.getString(QrCaptureService.KEY_STATUS, null));
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    private boolean takePendingTimeout() {
-        try {
-            SharedPreferences sp = getContext().getSharedPreferences(QrCaptureService.PREFS, Context.MODE_PRIVATE);
-            boolean to = QrCaptureService.STATUS_TIMEOUT.equals(sp.getString(QrCaptureService.KEY_STATUS, null));
-            if (to) sp.edit().remove(QrCaptureService.KEY_STATUS).remove(QrCaptureService.KEY_PAYLOAD).apply();
-            return to;
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
     @Override
     protected void handleOnResume() {
         super.handleOnResume();
-        try {
-            String p = peekPendingSystemQr();
-            boolean to = isTimeoutPending();
-            if (p != null || to) {
-                JSObject ev = new JSObject();
-                ev.put("payload", p);
-                ev.put("timeout", to);
-                notifyListeners("systemQr", ev);
-            }
-        } catch (Throwable ignored) {
+        String p = peekPendingSystemQr();
+        if (p != null) {
+            JSObject ev = new JSObject();
+            ev.put("payload", p);
+            notifyListeners("systemQr", ev);
         }
     }
 

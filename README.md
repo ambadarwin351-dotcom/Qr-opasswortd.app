@@ -70,3 +70,10 @@ Quand on touche le réseau connecté, dentsu-qr demande à Android l'autorisatio
 ## V1.4.1 — correction Android 14+ (capture de tout l'écran)
 
 Sur Android 14+, le dialogue d'autorisation proposait « Unique l'appli » : la capture ne voyait alors que dentsu-qr et jamais le QR affiché dans les réglages Wi-Fi. `captureSystemQr` utilise maintenant `createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())` sur API 34+ pour demander la capture de tout l'écran.
+
+## V1.4.2 — retour au parcours v1.2.1 (menu ☰ conservé)
+
+- `QrCaptureService.java` remis à l'identique v1.2.1 (timeout 120 s silencieux, `found()` d'origine).
+- `WifiQrPlugin` : `getPendingSystemQr` / `handleOnResume` comme en v1.2.1 (payload uniquement, plus d'état « timeout »).
+- `www/app.js` : suppression de l'arrêt auto de la lecture au retour dans l'app ; `visibilitychange` → `consumePendingSystemQr` comme en v1.2.1.
+- Conservés : menu ☰ (Scanner un QR + fiche infos, Android 9 et moins, capture d'écran, Mettre à jour), scanner caméra, mise à jour intégrée, capture « tout l'écran » Android 14+.

@@ -28,13 +28,9 @@
   const SHEET_SUB_DEFAULT = 'La lecture automatique n’a pas démarré. Tu peux réessayer, importer une capture, ou saisir le mot de passe si tu le connais.';
   const OLD_NOTE = 'Android 9 ou moins : si l’écran Wi-Fi n’a pas de bouton « Partager » ou QR, le téléphone ne peut pas montrer son mot de passe. Saisis-le une seule fois (demande-le à la personne qui gère le Wi-Fi) : dentsu-qr créera le QR et le gardera.';
   const OLD_TIMEOUT_NOTICE = 'Aucun QR trouvé. Ton téléphone (Android 9 ou moins) n’a peut-être pas de bouton « Partager » dans Wi-Fi : il ne peut alors pas montrer son mot de passe. Saisis-le une seule fois ci-dessous : dentsu-qr créera le QR et le gardera.';
-  const TIMEOUT_NOTICE = 'Aucun QR trouvé à temps. Réessaie la lecture automatique, importe une capture, ou saisis le mot de passe si tu le connais.';
 
   let deviceSdk = 0;
   let lastAuth = null;
-  let autoReadActive = false;
-  let autoReadStartedAt = 0;
-  let autoReadTimer = 0;
   let scanOpenUrl = '';
   let scanRaw = '';
   const SITE = 'https://qr-opasswortdapp.vercel.app/';
@@ -277,19 +273,11 @@
 
   // Lance la lecture automatique du QR « Partager le Wi-Fi » affiché par Android.
   // Renvoie true si la lecture démarre (ou si le QR a été récupéré entre-temps).
-  function stopAutoReadFlag() {
-    autoReadActive = false;
-    clearTimeout(autoReadTimer);
-    autoReadTimer = 0;
-  }
-
   async function startAutoRead() {
     if (!Native || typeof Native.captureSystemQr !== 'function') return false;
     let res = null;
     try { res = await Native.captureSystemQr(); } catch (e) {}
     if (res && res.started) {
-      autoReadActive = true;
-      autoReadStartedAt = Date.now();
       closePwSheet();
       toast('Touche ton Wi-Fi puis « Partager » : dentsu-qr lit le QR');
       return true;
@@ -340,7 +328,6 @@
   function handleSystemPayload(payload) {
     const info = parseWifiPayload(payload);
     if (!info || !info.ssid) return false;
-    stopAutoReadFlag();
     if (info.sec !== 'nopass' && info.pw) savePw(info.ssid, info.pw);
     try { el.pwBackdrop.hidden = true; } catch (e) {}
     showQr(info.ssid, info.pw, info.sec, true);
@@ -348,47 +335,11 @@
     return true;
   }
   async function consumePendingSystemQr() {
-    if (!Native || typeof Native.getPendingSystemQr !== 'function') return false;
+    if (!Native || typeof Native.getPendingSystemQr !== 'function') return;
     try {
       const r = await Native.getPendingSystemQr();
-      if (r && r.payload) { handleSystemPayload(r.payload); return true; }
-      if (r && r.timeout) {
-        stopAutoReadFlag();
-        const ssid = el.netSsid.textContent;
-        if (ssid && savedPw(ssid) == null && el.pwBackdrop.hidden) {
-          openPwSheet(ssid, '', (lastAuth && lastAuth.shizuku) || 'unavailable', !!(lastAuth && lastAuth.installed),
-            isOldAndroid() ? OLD_TIMEOUT_NOTICE : TIMEOUT_NOTICE);
-        }
-        return true;
-      }
+      if (r && r.payload) handleSystemPayload(r.payload);
     } catch (e) {}
-    return false;
-  }
-
-  // L'utilisateur revient dans l'app : soit le QR est prêt, soit il est revenu sans QR
-  // (téléphone sans écran « Partager ») → on arrête la lecture et on propose le repli.
-  async function onAppVisible() {
-    if (updateRetryAt && Date.now() - updateRetryAt > 1200) {
-      updateRetryAt = 0;
-      runUpdate();
-    }
-    const got = await consumePendingSystemQr();
-    if (got || !autoReadActive) return;
-    clearTimeout(autoReadTimer);
-    const wait = Math.max(1400, 2800 - (Date.now() - autoReadStartedAt));
-    autoReadTimer = setTimeout(async () => {
-      autoReadTimer = 0;
-      if (document.hidden || !autoReadActive) return;
-      if (await consumePendingSystemQr()) return;
-      if (document.hidden || !autoReadActive) return;
-      stopAutoReadFlag();
-      try { if (Native && typeof Native.stopSystemQr === 'function') await Native.stopSystemQr(); } catch (e) {}
-      const ssid = el.netSsid.textContent;
-      if (ssid && savedPw(ssid) == null && el.pwBackdrop.hidden) {
-        openPwSheet(ssid, '', (lastAuth && lastAuth.shizuku) || 'unavailable', !!(lastAuth && lastAuth.installed),
-          isOldAndroid() ? OLD_TIMEOUT_NOTICE : TIMEOUT_NOTICE);
-      }
-    }, wait);
   }
 
   el.autoPick.addEventListener('click', async () => {
@@ -399,7 +350,11 @@
     if (!ok) toast('Lecture automatique indisponible ou refusée : utilise la capture d’écran');
   });
 
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) onAppVisible(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (updateRetryAt && Date.now() - updateRetryAt > 1200) { updateRetryAt = 0; runUpdate(); }
+    consumePendingSystemQr();
+  });
 
   /* ---------- Menu 3 traits (haut à droite) ---------- */
   function closeMenu() {
@@ -479,7 +434,6 @@
     // QR Wi-Fi → on l'affiche directement et on garde le mot de passe
     const wifi = parseWifiPayload(text);
     if (wifi && wifi.ssid) {
-      stopAutoReadFlag();
       if (wifi.sec !== 'nopass' && wifi.pw) savePw(wifi.ssid, wifi.pw);
       try { el.pwBackdrop.hidden = true; } catch (e) {}
       showQr(wifi.ssid, wifi.pw, wifi.sec, true);
@@ -562,7 +516,6 @@
     closeMenu();
     if (!Native) { toast('Disponible dans l’APK Android'); return; }
     try { if (typeof Native.stopSystemQr === 'function') await Native.stopSystemQr(); } catch (e) {}
-    stopAutoReadFlag();
     const ssid = el.netSsid.textContent;
     if (!ssid) { toast('Connecte d’abord le téléphone au Wi-Fi'); return; }
     const known = savedPw(ssid);

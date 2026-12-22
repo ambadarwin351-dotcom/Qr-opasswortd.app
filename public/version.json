@@ -1,6 +1,6 @@
 {
-  "versionCode": 9,
-  "versionName": "1.4.1",
+  "versionCode": 10,
+  "versionName": "1.4.2",
   "apk": "dentsu-qr.apk",
-  "notes": "Correction : le QR se lit à nouveau automatiquement (capture de tout l’écran sur Android 14+)."
+  "notes": "Retour du fonctionnement v1.2.1 : le QR et le mot de passe s’affichent automatiquement. Le menu ☰ est conservé."
 }
