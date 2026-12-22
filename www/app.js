@@ -16,6 +16,7 @@
     qrSave: $('qrSave'), qrShare: $('qrShare'),
     pwBackdrop: $('pwBackdrop'), pwSheetSsid: $('pwSheetSsid'), pwSheetSub: $('pwSheetSub'), pwInput: $('pwInput'), pwEye: $('pwEye'), pwCancel: $('pwCancel'), pwOk: $('pwOk'),
     shzBox: $('shzBox'), shzTitle: $('shzTitle'), shzTxt: $('shzTxt'), shzOpen: $('shzOpen'), shzInstall: $('shzInstall'), shzGrant: $('shzGrant'), sheetOr: $('sheetOr'),
+    shotBox: $('shotBox'), shotPick: $('shotPick'), advBox: $('advBox'), qrFile: $('qrFile'), pwField: $('pwField'),
     toast: $('toast'),
   };
   const state = { ssid: '', pw: '', sec: 'WPA', native: false };
@@ -51,6 +52,68 @@
     if (t !== 'nopass') s += 'P:' + esc(pw) + ';';
     s += 'H:false;;';
     return s;
+  }
+
+  // Lit un QR au format standard « WIFI:T:WPA;S:<ssid>;P:<mot de passe>;...;; »
+  function parseWifiPayload(txt) {
+    const s = String(txt || '').trim();
+    if (!/^WIFI:/i.test(s)) return null;
+    const body = s.slice(5);
+    const parts = []; let cur = ''; let esc = false;
+    for (let i = 0; i < body.length; i++) {
+      const ch = body[i];
+      if (esc) { cur += ch; esc = false; continue; }
+      if (ch === '\\') { esc = true; continue; }
+      if (ch === ';') { parts.push(cur); cur = ''; continue; }
+      cur += ch;
+    }
+    if (cur) parts.push(cur);
+    const o = {};
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i]; const k = p.indexOf(':');
+      if (k <= 0) continue;
+      o[p.slice(0, k).toUpperCase()] = p.slice(k + 1);
+    }
+    if (!Object.prototype.hasOwnProperty.call(o, 'S')) return null;
+    const t = String(o.T || 'WPA').toUpperCase();
+    const sec = t === 'NOPASS' ? 'nopass' : (t === 'WEP' ? 'WEP' : 'WPA');
+    return { ssid: o.S || '', pw: o.P || '', sec: sec };
+  }
+
+  // Décode le QR présent dans une image (capture d'écran) avec jsQR.
+  async function decodeQrFromFile(file) {
+    const dec = (typeof jsQR === 'function') ? jsQR : window.jsQR;
+    if (typeof dec !== 'function') return { ok: false, error: 'Décodeur QR indisponible' };
+    let img;
+    try {
+      img = await new Promise((res, rej) => {
+        const url = URL.createObjectURL(file);
+        const im = new Image();
+        im.onload = () => { URL.revokeObjectURL(url); res(im); };
+        im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('image')); };
+        im.src = url;
+      });
+    } catch (e) { return { ok: false, error: 'Image illisible' }; }
+    const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    if (!iw || !ih) return { ok: false, error: 'Image illisible' };
+    const cv = document.createElement('canvas');
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    const scales = [1, 0.65, 0.4, 1.5, 0.25];
+    for (let i = 0; i < scales.length; i++) {
+      let w = Math.round(iw * scales[i]), h = Math.round(ih * scales[i]);
+      const max = 2600;
+      if (Math.max(w, h) > max) { const k = max / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k); }
+      if (w < 60 || h < 60) continue;
+      cv.width = w; cv.height = h;
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      try {
+        const d = ctx.getImageData(0, 0, w, h);
+        const r = dec(d.data, w, h, { inversionAttempts: 'attemptBoth' });
+        if (r && r.data) return { ok: true, data: r.data };
+      } catch (e) {}
+    }
+    return { ok: false, error: 'Aucun QR trouvé dans cette capture' };
   }
 
   function drawQr(text) {
@@ -167,8 +230,13 @@
     const s = state || 'unavailable';
     const box = el.shzBox;
     el.shzOpen.hidden = true; el.shzInstall.hidden = true; el.shzGrant.hidden = true;
-    if (!Native) { box.hidden = true; el.sheetOr.hidden = true; el.pwSheetSub.hidden = false; return; }
-    box.hidden = false; el.sheetOr.hidden = false; el.pwSheetSub.hidden = true;
+    if (!Native) {
+      el.shotBox.hidden = true; el.advBox.hidden = true; box.hidden = true;
+      el.sheetOr.hidden = true; el.pwSheetSub.hidden = false; el.pwField.hidden = false;
+      return;
+    }
+    el.shotBox.hidden = false; el.advBox.hidden = false; box.hidden = false;
+    el.sheetOr.hidden = false; el.pwSheetSub.hidden = false; el.pwField.hidden = false;
     if (s === 'granted') {
       el.shzTitle.textContent = 'Lecture automatique indisponible pour ce réseau';
       el.shzTxt.innerHTML = 'Le mot de passe de ce réseau n’a pas pu être lu (réseau géré par une autre application ou par l’entreprise). Saisis-le ci-dessous : il sera mémorisé sur ce téléphone.';
@@ -240,6 +308,24 @@
     try { if (typeof Native.shizukuStatus === 'function') info = await Native.shizukuStatus(); } catch (e) {}
     renderShz(info.state || st, !!info.installed);
   });
+  el.shotPick.addEventListener('click', () => { try { el.qrFile.click(); } catch (e) {} });
+  el.qrFile.addEventListener('change', async () => {
+    const file = el.qrFile.files && el.qrFile.files[0];
+    try { el.qrFile.value = ''; } catch (e) {}
+    if (!file) return;
+    toast('Lecture de la capture…');
+    const res = await decodeQrFromFile(file);
+    if (!res.ok) { toast(res.error || 'Aucun QR trouvé dans cette capture'); return; }
+    const info = parseWifiPayload(res.data);
+    if (!info) { toast('Ce QR n’est pas un QR Wi-Fi'); return; }
+    const ssid = info.ssid || el.pwSheetSsid.textContent || '';
+    if (!ssid) { toast('Nom du réseau introuvable dans le QR'); return; }
+    if (info.sec !== 'nopass' && info.pw) savePw(ssid, info.pw);
+    closePwSheet();
+    showQr(ssid, info.pw, info.sec, true);
+    toast('QR récupéré : plus besoin de mot de passe');
+  });
+
   el.shzOpen.addEventListener('click', async () => {
     if (Native && typeof Native.openShizuku === 'function') { try { await Native.openShizuku(); } catch (e) {} }
   });
@@ -373,5 +459,8 @@
   }
   init();
 
-  window.dentsuQr = { wifiPayload: wifiPayload, showQr: showQr, showView: showView };
+  window.dentsuQr = {
+    wifiPayload: wifiPayload, parseWifiPayload: parseWifiPayload, decodeQrFromFile: decodeQrFromFile,
+    showQr: showQr, showView: showView
+  };
 })();
