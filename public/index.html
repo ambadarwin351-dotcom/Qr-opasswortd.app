@@ -44,10 +44,6 @@
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/></svg>
               <span><b>Mettre à jour l’app</b><small>Vérifier si une nouvelle version existe</small></span>
             </button>
-            <button class="menu-item" id="menuShot" type="button" role="menuitem">
-              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.6"/><circle cx="9" cy="10.2" r="1.6"/><path d="m4.5 17 4.6-4.2 3 2.7 3.2-3.1 4.2 4.1"/></svg>
-              <span><b>Importer une capture d’écran</b><small>Lire le QR présent sur une capture</small></span>
-            </button>
           </div>
         </div>
       </div>
@@ -168,28 +164,8 @@
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="pwSheetSsid">
       <span class="grab" aria-hidden="true"></span>
       <h3 id="pwSheetSsid">—</h3>
-      <p class="sheet-sub" id="pwSheetSub">La lecture automatique n’a pas démarré. Tu peux réessayer, importer une capture, ou saisir le mot de passe si tu le connais.</p>
+      <p class="sheet-sub" id="pwSheetSub">Impossible de lire le mot de passe automatiquement pour le moment. Saisis-le une seule fois si tu le connais : dentsu-qr créera le QR tout seul et le retiendra.</p>
       <p class="sheet-sub old-note" id="oldNote" hidden></p>
-
-      <!-- Lecture automatique : dentsu-qr lit lui-même le QR « Partager le Wi-Fi » d'Android -->
-      <div class="shz alt" id="shotBox" hidden>
-        <p class="shz-title">Lire le QR automatiquement</p>
-        <p class="shz-txt">
-         1. Touche <b>« Lire le QR automatiquement »</b> puis accepte le message d’Android.<br>
-          2. Les réglages Wi-Fi s’ouvrent : touche ton réseau → <b>Partager</b>. Le QR s’affiche.<br>
-          3. Reste 2 secondes sur cet écran : dentsu-qr lit le QR tout seul et revient avec ton QR.
-        </p>
-        <div class="shz-actions">
-          <button class="btn primary" id="autoPick" type="button">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
-            Lire le QR automatiquement
-          </button>
-          <button class="btn ghost" id="shotPick" type="button">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.6"/><circle cx="9" cy="10.2" r="1.6"/><path d="m4.5 17 4.6-4.2 3 2.7 3.2-3.1 4.2 4.1"/></svg>
-            Importer une capture d’écran
-          </button>
-        </div>
-      </div>
 
       <p class="sheet-or" id="sheetOr" hidden><span>ou saisis le mot de passe</span></p>
       <label class="field" id="pwField">
@@ -223,12 +199,10 @@
     </div>
   </div>
 
-  <input type="file" id="qrFile" accept="image/*" hidden>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="vendor/qrcode.js"></script>
-  <script src="vendor/jsQR.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
