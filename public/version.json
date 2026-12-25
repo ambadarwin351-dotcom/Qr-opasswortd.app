@@ -1,6 +1,6 @@
 {
-  "versionCode": 10,
-  "versionName": "1.4.2",
+  "versionCode": 11,
+  "versionName": "1.5.0",
   "apk": "dentsu-qr.apk",
-  "notes": "Retour du fonctionnement v1.2.1 : le QR et le mot de passe s’affichent automatiquement. Le menu ☰ est conservé."
+  "notes": "Plus de capture ni d’enregistrement d’écran : dentsu-qr génère directement le QR Wi-Fi et le mot de passe du réseau connecté."
 }
