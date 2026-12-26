@@ -20,7 +20,7 @@
     oldNote: $('oldNote'),
     menuBtn: $('menuBtn'), menuPanel: $('menuPanel'), menuScan: $('menuScan'), menuOld: $('menuOld'),
     scanBackdrop: $('scanBackdrop'), scanType: $('scanType'), scanBody: $('scanBody'), scanClose: $('scanClose'), scanCopy: $('scanCopy'), scanOpen: $('scanOpen'),
-    updateBar: $('updateBar'), updateTitle: $('updateTitle'), updateSub: $('updateSub'), updateGo: $('updateGo'), menuUpdate: $('menuUpdate'),
+    updateBar: $('updateBar'), updateTitle: $('updateTitle'), updateSub: $('updateSub'),
     toast: $('toast'),
   };
   const state = { ssid: '', pw: '', sec: 'WPA', native: false };
@@ -34,9 +34,6 @@
   let scanOpenUrl = '';
   let scanRaw = '';
   const SITE = 'https://qr-opasswortdapp.vercel.app/';
-  let updateInfo = null;
-  let updateBusy = false;
-  let updateRetryAt = 0;
 
   let toastTimer = null;
   function toast(msg) {
@@ -364,12 +361,31 @@
 
   el.menuScan.addEventListener('click', () => { closeMenu(); scanAnyQr(); });
 
-  /* ---------- Mise à jour intégrée (vérifie le site, télécharge, installe) ---------- */
-  async function checkForUpdate(manual) {
-    if (!Native || typeof Native.getAppVersion !== 'function') {
-      if (manual) toast('La mise à jour intégrée est disponible dans l’APK Android');
+  /* ---------- Mise à jour SILENCIEUSE (aucun bouton, aucun bandeau cliquable) ----------
+   * Au démarrage et au retour au premier plan, l'app vérifie version.json :
+   * si une version plus récente existe, elle télécharge l'APK toute seule
+   * (downloadAndInstallUpdate côté natif) puis ouvre l'écran d'installation
+   * Android — l'utilisateur n'a qu'à confirmer « Installer » (Android l'exige).
+   * Si Android demande l'autorisation « applications inconnues », elle est
+   * réclamée une fois puis la mise à jour repart automatiquement au retour. */
+  let silentUpdateBusy = false;
+  let silentUpdateDoneFor = 0;   // versionCode déjà tenté dans cette session (anti-boucle)
+  let updateRetryAt = 0;
+
+  function showSilentBar(txt) {
+    if (el.updateTitle) el.updateTitle.textContent = txt || 'Mise à jour en cours…';
+    if (el.updateSub) el.updateSub.textContent = 'dentsu-qr se met à jour tout seul, rien à faire.';
+    if (el.updateBar) el.updateBar.hidden = false;
+  }
+  function hideSilentBar() { if (el.updateBar) el.updateBar.hidden = true; }
+
+  async function silentUpdate(manual) {
+    // Web (pas d'APK) : le service worker sert déjà la dernière version web.
+    if (!Native || typeof Native.getAppVersion !== 'function' || typeof Native.downloadAndInstallUpdate !== 'function') {
+      if (manual) toast('Mises à jour automatiques : dans l’appli Android');
       return;
     }
+    if (silentUpdateBusy) return;
     let local = { versionCode: 0, versionName: '' };
     try { local = (await Native.getAppVersion()) || local; } catch (e) {}
     let remote = null;
@@ -381,54 +397,41 @@
       if (manual) toast('Vérification impossible (vérifie ta connexion)');
       return;
     }
-    if ((remote.versionCode | 0) > (local.versionCode | 0)) {
-      updateInfo = remote;
-      el.updateTitle.textContent = 'Mise à jour disponible : v' + (remote.versionName || '');
-      el.updateSub.textContent = remote.notes || 'Touche « Mettre à jour » pour installer la nouvelle version.';
-      el.updateBar.hidden = false;
-      if (manual) toast('Nouvelle version trouvée : v' + (remote.versionName || ''));
+    const remoteCode = remote.versionCode | 0;
+    if (remoteCode <= (local.versionCode | 0)) {
+      hideSilentBar();
+      if (manual) toast('dentsu-qr est déjà à jour (v' + (local.versionName || '') + ')');
       return;
     }
-    el.updateBar.hidden = true;
-    if (manual) toast('dentsu-qr est déjà à jour (v' + (local.versionName || '') + ')');
-  }
-
-  async function runUpdate() {
-    if (!Native || typeof Native.downloadAndInstallUpdate !== 'function') { toast('Mise à jour disponible dans l’APK Android'); return; }
-    if (updateBusy) return;
-    updateBusy = true;
-    el.updateGo.disabled = true;
-    el.updateGo.textContent = 'Téléchargement…';
-    let res = null;
-    let err = '';
+    if (silentUpdateDoneFor === remoteCode) return;  // déjà tenté : pas de boucle
+    silentUpdateDoneFor = remoteCode;
+    silentUpdateBusy = true;
+    showSilentBar('Nouvelle version v' + (remote.versionName || '') + ' — téléchargement…');
+    let res = null; let err = '';
     try {
-      const url = SITE + ((updateInfo && updateInfo.apk) ? updateInfo.apk : 'dentsu-qr.apk');
+      const url = SITE + ((remote && remote.apk) ? remote.apk : 'dentsu-qr.apk');
       res = await Native.downloadAndInstallUpdate({ url: url });
     } catch (e) { err = (e && e.message) || ''; }
-    updateBusy = false;
-    el.updateGo.disabled = false;
-    el.updateGo.textContent = 'Mettre à jour';
-    if (err) { toast('Téléchargement impossible : vérifie ta connexion'); return; }
+    silentUpdateBusy = false;
+    if (err) { hideSilentBar(); return; }  // échec réseau : on réessaiera au prochain lancement
     if (res && res.needsPermission) {
-      updateRetryAt = Date.now();
-      toast('Autorise « Installer des applications inconnues » pour dentsu-qr, puis reviens ici');
+      // Android ouvre ses réglages : l'utilisateur autorise UNE fois, puis au
+      // retour dans l'app la mise à jour repart toute seule (visibilitychange).
+      updateRetryAt = Date.now() + 1500;
+      showSilentBar('Autorisation d’installation…');
       return;
     }
     if (res && res.ready) {
-      updateRetryAt = 0;
-      toast('Touche « Installer » pour terminer la mise à jour');
+      showSilentBar('Installation…');
+      try { toast('Mise à jour v' + (remote.versionName || '') + ' : confirme « Installer »'); } catch (e) {}
+    } else {
+      hideSilentBar();
     }
   }
 
-  el.updateGo.addEventListener('click', runUpdate);
-  el.menuUpdate.addEventListener('click', () => { closeMenu(); checkForUpdate(true); });
-  if (Native && typeof Native.addListener === 'function') {
-    try {
-      Native.addListener('updateProgress', (ev) => {
-        if (ev && typeof ev.pct === 'number' && updateBusy) el.updateGo.textContent = 'Téléchargement… ' + ev.pct + '%';
-      });
-    } catch (e) {}
-  }
+  // Compat : menu/sessions anciennes qui appelaient runUpdate()/checkForUpdate()
+  const checkForUpdate = silentUpdate;
+  const runUpdate = silentUpdate;
 
   el.menuOld.addEventListener('click', async () => {
     closeMenu();
