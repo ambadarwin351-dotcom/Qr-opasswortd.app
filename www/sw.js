@@ -1,5 +1,5 @@
 /* dentsu-qr — service worker (page Vercel consultable hors ligne) */
-const CACHE = 'dentsu-qr-v2';
+const CACHE = 'dentsu-qr-v3';
 const ASSETS = [
   './', 'index.html', 'style.css', 'app.js', 'vendor/qrcode.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
