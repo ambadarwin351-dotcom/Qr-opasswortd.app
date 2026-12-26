@@ -40,10 +40,6 @@
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.8" width="11" height="18.4" rx="2.4"/><path d="M10.5 18.4h3"/></svg>
               <span><b>Android 9 et moins</b><small>Mon téléphone ne partage pas le QR : que faire ?</small></span>
             </button>
-            <button class="menu-item" id="menuUpdate" type="button" role="menuitem">
-              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/></svg>
-              <span><b>Mettre à jour l’app</b><small>Vérifier si une nouvelle version existe</small></span>
-            </button>
           </div>
         </div>
       </div>
@@ -51,13 +47,12 @@
 
     <!-- ===== Accueil ===== -->
     <main id="viewHome">
-      <!-- Bandeau : nouvelle version détectée sur le site -->
+      <!-- Info silencieuse : apparait seulement pendant un telechargement automatique -->
       <div class="update-bar" id="updateBar" hidden>
         <div class="update-txt">
-          <b id="updateTitle">Mise à jour disponible</b>
-          <small id="updateSub">Nouvelle version de dentsu-qr</small>
+          <b id="updateTitle">Mise à jour en cours…</b>
+          <small id="updateSub">dentsu-qr se met à jour tout seul, rien à faire.</small>
         </div>
-        <button class="btn primary" id="updateGo" type="button">Mettre à jour</button>
       </div>
 
       <p class="lead">Partage ton Wi-Fi sans dicter le mot de passe. Le QR se scanne avec l’appareil photo.</p>
